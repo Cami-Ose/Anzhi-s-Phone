@@ -1,0 +1,14 @@
+# Camera
+ro.camerax.extensions.enabled=true
+
+# Anzhi bring-up: China Telecom 46011 has no CS/3G fallback, so voice+SMS both ride IMS.
+# The carrier config on this device reports carrier_volte_available_bool=false, which gates
+# ImsManager.isVolteEnabledByPlatform() (ImsManager.java:839-841). These two overrides short-circuit
+# that AND (ImsManager.java:826-831) so IMS can register. Canonical long-term home is
+# PRODUCT_PRODUCT_PROPERTIES in device/anzhi/bluejay/device.mk, but .mk changes do not reach the
+# ninja graph without full soong analysis (this box cannot afford it), and init does load
+# system_ext/etc/build.prop (system/core/init/property_service.cpp:1181). Remove this block once a
+# full build lands the device.mk version.
+# ponytail: bring-up switch (PhhIms README lists it as a bring-up helper), not a permanent design.
+persist.dbg.volte_avail_ovr=1
+persist.dbg.vt_avail_ovr=1

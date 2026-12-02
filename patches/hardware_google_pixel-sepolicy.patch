@@ -1,0 +1,51 @@
+diff --git a/logger_app/file.te b/logger_app/file.te
+index 19e7fda..62d150a 100644
+--- a/logger_app/file.te
++++ b/logger_app/file.te
+@@ -1 +1 @@
+-type wifi_logging_data_file, file_type, data_file_type, mlstrustedobject;
++# [anzhi-build-fix] duplicated type, canonical declaration in wifi_diagnostic/file.te: type wifi_logging_data_file, file_type, data_file_type, mlstrustedobject;
+diff --git a/mm/file.te b/mm/file.te
+index 8541232..366fda5 100644
+--- a/mm/file.te
++++ b/mm/file.te
+@@ -1,4 +1,6 @@
+-type mm_logd_vendor_data_file, file_type, data_file_type;
+-type debugfs_page_owner, debugfs_type, fs_type;
++# [anzhi-build-fix] duplicated type declaration, canonical kept in: mm/gki/file.te
++# [anzhi-build-fix] (was) type mm_logd_vendor_data_file, file_type, data_file_type;
++# [anzhi-build-fix] duplicated type declaration, canonical kept in: mm/gki/file.te
++# [anzhi-build-fix] (was) type debugfs_page_owner, debugfs_type, fs_type;
+ type sysfs_fastrpc, sysfs_type, fs_type;
+ 
+diff --git a/wifi_diagnostic/logger_app.te b/wifi_diagnostic/logger_app.te
+index 0fc09a3..5a766ad 100644
+--- a/wifi_diagnostic/logger_app.te
++++ b/wifi_diagnostic/logger_app.te
+@@ -1,3 +1,6 @@
++# [anzhi-build-fix] duplicated type declaration, canonical kept in: logger_app/logger_app.te
++# [anzhi-build-fix] (was) type logger_app, domain;
++
+ userdebug_or_eng(`
+   set_prop(logger_app, vendor_wifi_diagnostic_prop)
+ ')
+diff --git a/wifi_diagnostic/wifi_diagnostic.te b/wifi_diagnostic/wifi_diagnostic.te
+index 23a39d3..75d099f 100644
+--- a/wifi_diagnostic/wifi_diagnostic.te
++++ b/wifi_diagnostic/wifi_diagnostic.te
+@@ -27,3 +27,6 @@ allow wifi_diagnostic vendor_file:dir r_dir_perms;
+ get_prop(wifi_diagnostic, vendor_wifi_diagnostic_prop)
+ set_prop(wifi_diagnostic, vendor_wifi_diagnostic_prop)
+ ')
++
++# Type for wifi logging data files
++# [anzhi-build-fix] duplicated type, canonical declaration in wifi_diagnostic/file.te: type wifi_logging_data_file, file_type, data_file_type, mlstrustedobject;
+
+diff --git a/wifi_diagnostic/file.te b/wifi_diagnostic/file.te
+new file mode 100644
+index 0000000..2aa3302
+--- /dev/null
++++ b/wifi_diagnostic/file.te
+@@ -0,0 +1,2 @@
++# Type for wifi logging data files
++type wifi_logging_data_file, file_type, data_file_type, mlstrustedobject;

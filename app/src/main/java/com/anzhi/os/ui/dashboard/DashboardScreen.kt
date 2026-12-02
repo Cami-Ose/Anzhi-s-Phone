@@ -18,30 +18,15 @@ import com.anzhi.os.ui.components.*
 import com.anzhi.os.ui.controlpanel.ControlPanel
 import com.anzhi.os.ui.dashboard.calendar.CalendarWidget
 import com.anzhi.os.ui.dashboard.greeting.GreetingWidget
+import com.anzhi.os.ui.dashboard.messages.InfoBoardWidget
 import com.anzhi.os.ui.dashboard.messages.MessagesWidget
 import com.anzhi.os.ui.dashboard.todos.TodosWidget
 import com.anzhi.os.ui.dashboard.weather.WeatherWidget
 import com.anzhi.os.ui.drawer.AppDrawer
+import com.anzhi.os.ui.drawer.AppItem
 import com.anzhi.os.ui.theme.*
 
-/**
- * 仪表盘宿主屏幕 — 组件网格 + 面板管理。
- *
- * 面板切换（ControlPanel / AppDrawer / ChatScreen）通过
- * AnimatedVisibility + offset 实现侧滑覆盖，不引入 NavHost。
- *
- * @param state 当前仪表盘状态
- * @param onTogglePanel 切换面板
- * @param onDismissTempCard 关闭临时卡
- * @param onWidgetReorder 拖拽调整组件顺序（未实现手势，预留接口）
- * @param onLaunchApp 从抽屉启动 App
- * @param onCloseDashboard 下滑关闭仪表盘
- * @param onBrightnessChange 亮度变化
- * @param onVolumeChange 音量变化
- * @param onToggleWifi WiFi 开关
- * @param onToggleDnd DND 开关
- * @param onToggleChat 聊天面板切换
- */
+/** 仪表盘宿主屏幕 — 组件网格 + 面板管理。 */
 @Composable
 fun DashboardScreen(
     state: DashboardState,
@@ -50,11 +35,15 @@ fun DashboardScreen(
     onWidgetReorder: (List<String>) -> Unit = {},
     onLaunchApp: (String) -> Unit = {},
     onCloseDashboard: () -> Unit = {},
+    drawerApps: List<AppItem> = emptyList(),
     onBrightnessChange: (Int) -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onToggleWifi: (Boolean) -> Unit = {},
     onToggleDnd: (Boolean) -> Unit = {},
+    onToggleFlashlight: (Boolean) -> Unit = {},
+    onToggleAutoRotate: (Boolean) -> Unit = {},
     onToggleChat: () -> Unit = {},
+    onConsumeInfoBoard: (InfoBoardEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -62,23 +51,21 @@ fun DashboardScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // 背景网格
+
         GridOverlay(
             modifier = Modifier.fillMaxSize(),
             lineAlpha = 0.03f,
             gridSpacingPx = 48f
         )
 
-        // 主内容
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    // 下滑手势由外部 GestureDetector 处理
-                    // 这里仅传递触摸事件
+
                 }
         ) {
-            // 状态栏
+
             AnzhiStatusBar(
                 wifiOn = state.wifiOn,
                 dndOn = state.dndOn,
@@ -88,13 +75,11 @@ fun DashboardScreen(
                 sidePadding = 16.dp
             )
 
-            // 临时卡片（顶部滑入）
             TempOverlay(
                 data = state.tempCard,
                 onDismiss = onDismissTempCard
             )
 
-            // 可滚动组件区域
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -102,7 +87,7 @@ fun DashboardScreen(
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 按 widgetOrder 渲染组件
+
                 for (widgetId in state.widgetOrder) {
                     when (widgetId) {
                         "greeting" -> GreetingWidget(
@@ -115,13 +100,20 @@ fun DashboardScreen(
                             weather = state.weather
                         )
                         "messages" -> MessagesWidget(
-                            messages = state.messages
+                            messages = state.messages,
+                            loaded = state.messagesLoaded
+                        )
+                        "infoboard" -> InfoBoardWidget(
+                            entries = state.infoBoard,
+                            onConsume = onConsumeInfoBoard
                         )
                         "calendar" -> CalendarWidget(
-                            events = state.calendar
+                            events = state.calendar,
+                            loaded = state.calendarLoaded
                         )
                         "todos" -> TodosWidget(
-                            todos = state.todos
+                            todos = state.todos,
+                            loaded = state.todosLoaded
                         )
                         "tempcard" -> TempCardWidget(
                             cards = state.tempCards,
@@ -129,13 +121,12 @@ fun DashboardScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(80.dp))  // 底部留空间给面板
+                Spacer(Modifier.height(80.dp))  
             }
         }
 
         // ── 面板覆盖层 ──
 
-        // ControlPanel：从底部滑入（上滑开/下滑关）
         AnimatedVisibility(
             visible = state.activePanel == ActivePanel.CONTROL,
             enter = slideInVertically(
@@ -155,15 +146,18 @@ fun DashboardScreen(
                 volume = state.volume,
                 bodyConnected = state.bodyConnected,
                 batteryPercent = state.batteryPercent,
+                flashlightOn = state.flashlightOn,
+                autoRotateOn = state.autoRotateOn,
                 onToggleWifi = onToggleWifi,
                 onToggleDnd = onToggleDnd,
+                onToggleFlashlight = onToggleFlashlight,
+                onToggleAutoRotate = onToggleAutoRotate,
                 onBrightnessChange = onBrightnessChange,
                 onVolumeChange = onVolumeChange,
                 onClose = { onTogglePanel(ActivePanel.NONE) }
             )
         }
 
-        // AppDrawer：从左滑入
         AnimatedVisibility(
             visible = state.activePanel == ActivePanel.DRAWER,
             enter = slideInHorizontally(
@@ -177,6 +171,7 @@ fun DashboardScreen(
             modifier = Modifier.align(Alignment.CenterStart)
         ) {
             AppDrawer(
+                apps = drawerApps,
                 onLaunchApp = onLaunchApp,
                 onClose = { onTogglePanel(ActivePanel.NONE) }
             )
@@ -184,9 +179,7 @@ fun DashboardScreen(
     }
 }
 
-/**
- * 临时卡片组件（仪表盘内迷你版）
- */
+/** 临时卡片组件（仪表盘内迷你版） */
 @Composable
 private fun TempCardWidget(
     cards: List<TempCardData>,

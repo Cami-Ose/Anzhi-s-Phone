@@ -1,0 +1,26 @@
+diff --git a/Android.bp b/Android.bp
+index 2558c68..5a90431 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -105,11 +105,13 @@ java_library {
+     name: "okhttp",
+     defaults: ["okhttp_errorprone_defaults"],
+     visibility: [
++        "//packages/apps/AnzhiOS",
+         "//art/build/apex",
+         "//art/build/sdk",
+         "//art/tools/ahat",
+         "//art/tools/fuzzer",
+         "//external/grpc-grpc-java/okhttp",
++        "//packages/apps/AnzhiOS",
+         "//external/robolectric-shadows",
+         "//external/robolectric",
+         "//libcore:__subpackages__",
+@@ -178,6 +180,7 @@ java_library {
+     visibility: [
+         "//art/build/sdk",
+         "//external/grpc-grpc-java/okhttp",
++        "//packages/apps/AnzhiOS",
+         "//vendor:__subpackages__",
+     ],
+ 

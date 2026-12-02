@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /oem/etc/sysconfig · /product/etc/sysconfig · **/system_ext/etc/sysconfig -->
+<permissions>
+
+    <allow-in-power-save package="com.anzhi.os" />
+</permissions>

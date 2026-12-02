@@ -9,17 +9,13 @@ import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.dashboard.CalendarEvent
 import com.anzhi.os.ui.components.CornerCard
 import com.anzhi.os.ui.theme.*
-import java.text.SimpleDateFormat
 import java.util.*
 
-/**
- * 日历 Widget — 显示即将到来的日程。
- *
- * @param events 日程列表
- */
+/** 日历 Widget — 显示即将到来的日程。 */
 @Composable
 fun CalendarWidget(
-    events: List<CalendarEvent> = emptyList()
+    events: List<CalendarEvent> = emptyList(),
+    loaded: Boolean = false
 ) {
     CornerCard(
         modifier = Modifier
@@ -36,7 +32,7 @@ fun CalendarWidget(
 
             if (events.isEmpty()) {
                 Text(
-                    text = "今天没有日程",
+                    text = if (loaded) "今天没有日程" else "日程还没接上",
                     style = AnzhiTypography.bodySmall,
                     color = AnzhiTextTertiary
                 )
@@ -51,7 +47,8 @@ fun CalendarWidget(
                             text = formatEventTime(event),
                             style = AnzhiTypography.bodySmall,
                             color = AnzhiAccentCyan,
-                            modifier = Modifier.width(48.dp)
+                            maxLines = 1,
+                            modifier = Modifier.width(76.dp)
                         )
                         Text(
                             text = event.title,
@@ -69,6 +66,37 @@ fun CalendarWidget(
 
 private fun formatEventTime(event: CalendarEvent): String {
     if (event.allDay) return "全天"
-    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return fmt.format(Date(event.startTime))
+
+    val cal = Calendar.getInstance().apply { timeInMillis = event.startTime }
+    val label = dayLabel(event.startTime)
+    val time = String.format(Locale.US, "%02d:%02d",
+        cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    return if (label.isEmpty()) time else "$label $time"
+}
+
+/** 当天不标，明后天才标 —— 卡片上四个位置，今天的分不清哪个是今天的。 */
+private fun dayLabel(startMs: Long): String {
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply { timeInMillis = startMs }
+    val days = daysBetween(now, target)
+    return when (days) {
+        0L -> ""
+        1L -> "明天"
+        2L -> "后天"
+        else -> "${target.get(Calendar.MONTH) + 1}/${target.get(Calendar.DAY_OF_MONTH)}"
+    }
+}
+
+private fun daysBetween(from: Calendar, to: Calendar): Long {
+    val a = Calendar.getInstance().apply {
+        timeInMillis = from.timeInMillis
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+    val b = Calendar.getInstance().apply {
+        timeInMillis = to.timeInMillis
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+    return (b.timeInMillis - a.timeInMillis) / 86_400_000L
 }

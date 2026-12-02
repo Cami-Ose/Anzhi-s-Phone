@@ -20,18 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.anzhi.os.R
 import com.anzhi.os.ui.theme.*
 
-/**
- * 音乐控制器 — 控制面板内置的紧凑型音乐播放控件。
- *
- * @param title 当前歌曲标题
- * @param artist 艺术家
- * @param isPlaying 是否正在播放
- * @param progress 播放进度 0f..1f
- * @param albumArtRes 专辑封面资源 ID（可选）
- * @param onPlayPause 播放/暂停
- * @param onNext 下一首
- * @param onPrev 上一首
- */
+/** 音乐控制器 — 控制面板内置的紧凑型音乐播放控件。 */
 @Composable
 fun MusicPlayer(
     title: String = "",
@@ -39,6 +28,7 @@ fun MusicPlayer(
     isPlaying: Boolean = false,
     progress: Float = 0f,
     albumArtRes: Int? = null,
+    controlsEnabled: Boolean = false,
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
     onPrev: () -> Unit = {},
@@ -51,9 +41,13 @@ fun MusicPlayer(
             .padding(12.dp)
             .animateContentSize()
     ) {
-        // 标题
+
         Text(
-            text = if (title.isNotBlank()) "♪ $title" else "未在播放",
+            text = when {
+                title.isNotBlank() -> "♪ $title"
+                controlsEnabled -> "未在播放"
+                else -> "没有可控制的播放器"
+            },
             style = AnzhiTypography.tempCardTitle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -71,7 +65,6 @@ fun MusicPlayer(
 
         Spacer(Modifier.height(8.dp))
 
-        // 进度条
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -90,28 +83,30 @@ fun MusicPlayer(
 
         Spacer(Modifier.height(8.dp))
 
-        // 控制按钮
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 上一首
+
             ControlButton(
                 iconRes = R.drawable.ic_skip_previous,
-                onClick = onPrev
+                onClick = onPrev,
+                enabled = controlsEnabled
             )
-            // 播放/暂停
+
             ControlButton(
                 iconRes = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                 onClick = onPlayPause,
                 size = 44.dp,
-                isPrimary = true
+                isPrimary = true,
+                enabled = controlsEnabled
             )
-            // 下一首
+
             ControlButton(
                 iconRes = R.drawable.ic_skip_next,
-                onClick = onNext
+                onClick = onNext,
+                enabled = controlsEnabled
             )
         }
     }
@@ -122,9 +117,10 @@ private fun ControlButton(
     iconRes: Int,
     onClick: () -> Unit,
     size: androidx.compose.ui.unit.Dp = 36.dp,
-    isPrimary: Boolean = false
+    isPrimary: Boolean = false,
+    enabled: Boolean = true
 ) {
-    val bg = if (isPrimary) AnzhiPrimary.copy(alpha = 0.3f) else Color.Transparent
+    val bg = if (isPrimary && enabled) AnzhiPrimary.copy(alpha = 0.3f) else Color.Transparent
     Box(
         modifier = Modifier
             .size(size)
@@ -132,14 +128,15 @@ private fun ControlButton(
             .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                enabled = enabled
             ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = null,
-            tint = AnzhiTextPrimary,
+            tint = if (enabled) AnzhiTextPrimary else AnzhiTextTertiary.copy(alpha = 0.4f),
             modifier = Modifier.size(size * 0.5f)
         )
     }

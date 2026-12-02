@@ -18,21 +18,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.theme.AnzhiColors
+import com.anzhi.os.ui.theme.AnzhiSurfaceVariant
 import com.anzhi.os.ui.theme.AnzhiTextSecondary
+import com.anzhi.os.ui.theme.AnzhiTextTertiary
 import com.anzhi.os.ui.theme.AnzhiTypography
 
-/**
- * 快捷开关图标网格 — 用于控制面板。
- *
- * @param items 开关列表
- * @param columns 列数
- * @param itemSize 每个开关的尺寸
- */
+/** 快捷开关图标网格 — 用于控制面板。 */
 data class ToggleItem(
     val id: String,
     val label: String,
     val iconRes: Int,
     val isActive: Boolean,
+    /** false = 这个开关背后还没有实现。 */
+    val enabled: Boolean = true,
     val onToggle: () -> Unit
 )
 
@@ -80,30 +78,35 @@ private fun ToggleButton(
     else
         AnzhiSurfaceVariant
 
-    val iconTint = if (item.isActive)
-        AnzhiColors.toggleTrackOn
-    else
-        AnzhiTextSecondary
+    val iconTint = when {
+        !item.enabled -> AnzhiTextTertiary.copy(alpha = 0.4f)
+        item.isActive -> AnzhiColors.toggleTrackOn
+        else -> AnzhiTextSecondary
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
+            .background(if (item.enabled) bgColor else Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                enabled = item.enabled
             ) { item.onToggle() },
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            painter = painterResource(id = item.iconRes),
-            contentDescription = item.label,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.height(2.dp))
+
+        if (item.iconRes != 0) {
+            Icon(
+                painter = painterResource(id = item.iconRes),
+                contentDescription = item.label,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.height(2.dp))
+        }
         Text(
             text = item.label,
             style = AnzhiTypography.widgetTitle,
@@ -112,5 +115,3 @@ private fun ToggleButton(
         )
     }
 }
-
-private val AnzhiSurfaceVariant = Color(0x0DFFFFFF).copy(alpha = 0.05f)

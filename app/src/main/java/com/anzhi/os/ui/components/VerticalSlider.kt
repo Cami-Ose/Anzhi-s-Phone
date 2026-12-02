@@ -19,16 +19,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * 竖向滑条 — 用于亮度/音量调节。
- *
- * @param value 当前值 (0..max)
- * @param onValueChange 值变化回调
- * @param max 最大值
- * @param trackWidth 滑条轨道宽度
- * @param activeColor 已填充区域颜色
- * @param inactiveColor 未填充区域颜色
- */
+/** 竖向滑条 — 用于亮度/音量调节。 */
 @Composable
 fun VerticalSlider(
     value: Int,
@@ -69,7 +60,6 @@ fun VerticalSlider(
             val trackW = trackWidth.toPx()
             val left = (w - trackW) / 2f
 
-            // 背景轨道
             drawRoundRect(
                 color = inactiveColor,
                 topLeft = Offset(left, 0f),
@@ -77,7 +67,6 @@ fun VerticalSlider(
                 cornerRadius = CornerRadius(trackW / 2)
             )
 
-            // 已填充区域
             val fillH = (currentValue.toFloat() / max) * h
             drawRoundRect(
                 color = activeColor,
@@ -86,7 +75,6 @@ fun VerticalSlider(
                 cornerRadius = CornerRadius(trackW / 2)
             )
 
-            // 滑块手柄
             val thumbY = h - fillH
             drawCircle(
                 color = Color.White,

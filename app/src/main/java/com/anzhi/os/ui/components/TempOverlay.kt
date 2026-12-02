@@ -17,20 +17,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.theme.*
 
-/**
- * 顶部滑入临时卡片 — 突发事件/安知 speak 提示。
- *
- * 从屏幕顶部滑入，展示临时消息。
- * 支持紧急（emergency）和普通（normal）优先级。
- *
- * @param data 临时卡片数据（null = 隐藏）
- * @param onDismiss 关闭回调
- */
+/** 顶部滑入临时卡片 — 突发事件/安知 speak 提示。 */
 data class TempCardData(
     val id: String,
     val title: String,
     val text: String,
-    val priority: String = "normal",  // "emergency" | "normal"
+    val priority: String = "normal",  
     val autoDismiss: Boolean = true
 )
 
@@ -76,7 +68,7 @@ fun TempOverlay(
                     .padding(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                // 优先级指示条
+
                 Box(
                     modifier = Modifier
                         .width(3.dp)

@@ -9,17 +9,10 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 
-/**
- * 启动应用结果。
- */
+/** 启动应用结果。 */
 data class LaunchResult(val description: String, val packageName: String?)
 
-/**
- * 应用启动器 —— 通过应用名启动应用。
- *
- * 从 OpenCyvis AppLauncher 搬运并简化（已移除 PrivilegeBackend 依赖）。
- * 支持：系统应用 Intent、包名别名、已安装应用标签搜索。
- */
+/** 应用启动器 —— 通过应用名启动应用。 */
 class AppLauncher(
     private val context: Context,
     private val displayId: Int = 0
@@ -72,7 +65,8 @@ class AppLauncher(
     fun launch(appName: String): LaunchResult {
         val key = appName.lowercase().trim()
 
-        // 1. 已知 Intent
+        if (key.isEmpty()) return LaunchResult("open_app 缺少 app_name", null)
+
         APP_INTENTS[key]?.let { factory ->
             return try {
                 val intent = factory().apply { addFlags(launchFlagsForDisplay(displayId)) }
@@ -85,7 +79,6 @@ class AppLauncher(
             }
         }
 
-        // 2. 包名别名
         for (pkg in APP_PACKAGE_ALIASES[key] ?: emptyList()) {
             val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
             try {
@@ -95,8 +88,7 @@ class AppLauncher(
             } catch (e: Exception) { Log.e(TAG, "启动 $pkg 失败", e) }
         }
 
-        // 3. 按应用名搜索
-        return launchByPackageSearch(appName)
+        return launchByPackageSearch(appName.trim())
     }
 
     private fun launchByPackageSearch(appName: String): LaunchResult {
@@ -104,11 +96,9 @@ class AppLauncher(
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(intent, 0)
 
-        // 精确匹配
         apps.firstOrNull { it.loadLabel(pm).toString().equals(appName, ignoreCase = true) }
             ?.let { return launchResolveInfo(it, appName, pm) }
 
-        // 模糊匹配
         apps.firstOrNull {
             val label = it.loadLabel(pm).toString()
             label.contains(appName, ignoreCase = true) ||

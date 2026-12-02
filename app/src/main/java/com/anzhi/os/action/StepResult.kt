@@ -1,10 +1,6 @@
 package com.anzhi.os.action
 
-/**
- * 单步执行结果。
- *
- * 从 OpenCyvis StepResult 搬运。
- */
+/** 单步执行结果。 */
 data class StepResult(
     val step: Int,
     val actionType: String,

@@ -7,17 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.components.CornerCard
 import com.anzhi.os.ui.theme.*
-import java.text.SimpleDateFormat
 import java.util.*
 
-/**
- * 问候 Widget — 显示时间·日期·安知问候语。
- *
- * @param time 时间字符串（如 "14:30"）
- * @param dayOfWeek 星期几（如 "周二"）
- * @param date 日期字符串（如 "2026年7月3日"）
- * @param overrideText 安知覆写的问候文字（非 null 时替代默认）
- */
+/** 问候 Widget — 显示时间·日期·安知问候语。 */
 @Composable
 fun GreetingWidget(
     time: String = "",
@@ -71,8 +63,11 @@ private fun getDefaultGreeting(): String {
     }
 }
 
-private fun currentTime(): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+private fun currentTime(): String {
+    val cal = Calendar.getInstance()
+    return String.format(Locale.US, "%02d:%02d",
+        cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+}
 
 private fun currentDayOfWeek(): String {
     val days = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")

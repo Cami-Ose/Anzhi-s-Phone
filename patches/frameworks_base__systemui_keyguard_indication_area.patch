@@ -1,22 +1,29 @@
 diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/KeyguardIndicationArea.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/KeyguardIndicationArea.kt
-index 6748a358fb3b..20051721a897 100644
+index 6748a358fb3b..8eb38875d634 100644
 --- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/KeyguardIndicationArea.kt
 +++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/KeyguardIndicationArea.kt
-@@ -20,11 +20,13 @@ package com.android.systemui.keyguard.ui.view
+@@ -18,13 +18,20 @@
+ package com.android.systemui.keyguard.ui.view
+ 
  import android.content.Context
++import android.graphics.Typeface
  import android.text.TextUtils
  import android.util.AttributeSet
 +import android.util.Log
++import android.util.TypedValue
  import android.view.Gravity
  import android.view.View
  import android.view.ViewGroup.LayoutParams.MATCH_PARENT
  import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
  import android.widget.LinearLayout
 +import android.widget.TextView
++import com.android.systemui.anzhi.AnzhiDefaults
++import com.android.systemui.anzhi.AnzhiKeyguardTuning
++import com.android.systemui.anzhi.AnzhiKnobs
  import com.android.systemui.res.R
  import com.android.systemui.statusbar.phone.KeyguardIndicationTextView
  
-@@ -42,6 +44,13 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
+@@ -42,6 +49,13 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
                  gravity = Gravity.CENTER_HORIZONTAL
              },
          )
@@ -30,27 +37,98 @@ index 6748a358fb3b..20051721a897 100644
      }
  
      override fun setAlpha(alpha: Float) {
-@@ -84,6 +93,23 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
+@@ -84,7 +98,94 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
          }
      }
  
 +    /** 安知锁屏文字条：只读、不吃触摸，不参与上滑与密码面板的手势 */
 +    private fun anzhiWelcomeRow(): TextView {
-+        return TextView(context, attrs).apply {
++        return AnzhiWelcomeRow(context, attrs)
++    }
++
++    /**
++     * 这条文字的所有旋钮都从 [AnzhiKeyguardTuning] 读，改 `anzhi_ls_ind_*` 立刻生效：文案（空 =
++     * 隐藏这一行）、字号、字距、行距、透明度；总开关关闭时整行收起。
++     *
++     * 只在挂到窗口和旋钮变化时重算（不在 onDraw 里改文字：那会在绘制中触发布局）。
++     */
++    private inner class AnzhiWelcomeRow(context: Context, attrs: AttributeSet?) :
++        TextView(context, attrs) {
++        private var tuningListener: Runnable? = null
++
++        /** The face the appearance resolved to, so turning the typeface knob off can put it back. */
++        private var appearanceFace: Typeface? = null
++
++        init {
 +            setTextAppearance(R.style.TextAppearance_Keyguard_BottomArea)
 +            gravity = Gravity.CENTER
-+            alpha = 0.9f
 +            maxLines = 2
 +            isClickable = false
 +            isLongClickable = false
-+            letterSpacing = 0.12f
-+            text = "enzosphere\nwelcome home · 欢迎回家"
 +
 +            val padding = R.dimen.keyguard_indication_text_padding.dp()
 +            setPaddingRelative(padding, 0, padding, padding)
++            appearanceFace = typeface
++            applyAnzhiTuning()
++        }
++
++        override fun onAttachedToWindow() {
++            super.onAttachedToWindow()
++            applyAnzhiTuning()
++            val tuning = AnzhiKeyguardTuning.get()
++            if (tuning != null && tuningListener == null) {
++                val listener = Runnable { applyAnzhiTuning() }
++                tuningListener = listener
++                tuning.addChangeListener(listener)
++            }
++        }
++
++        override fun onDetachedFromWindow() {
++            tuningListener?.let { AnzhiKeyguardTuning.get()?.removeChangeListener(it) }
++            tuningListener = null
++            super.onDetachedFromWindow()
++        }
++
++        private fun applyAnzhiTuning() {
++            val tuning = AnzhiKeyguardTuning.get()
++            if (tuning == null || !tuning.enabled()) {
++                visibility = View.GONE
++                return
++            }
++
++            val welcome = tuning.string(AnzhiKnobs.IND_TEXT, DEFAULT_TEXT) ?: DEFAULT_TEXT
++            if (welcome.isEmpty()) {
++                visibility = View.GONE
++                return
++            }
++            visibility = View.VISIBLE
++            text = welcome
++
++            val size = tuning.float(AnzhiKnobs.IND_TEXT_SIZE, AnzhiDefaults.IND_TEXT_SIZE)
++            if (size > 0f) {
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
++            } else {
++                // 回到 TextAppearance 里的字号（旋钮删掉之后要能复原）
++                setTextAppearance(R.style.TextAppearance_Keyguard_BottomArea)
++            }
++
++            letterSpacing =
++                tuning.float(AnzhiKnobs.IND_LETTER_SPACING, AnzhiDefaults.IND_LETTER_SPACING)
++            setLineSpacing(
++                0f,
++                tuning.float(AnzhiKnobs.IND_LINE_SPACING, AnzhiDefaults.IND_LINE_SPACING),
++            )
++            // Set after the appearance block above, which would otherwise reset the face.
++            typeface = tuning.pixelTypefaceOrNull() ?: appearanceFace
++            alpha = tuning.fraction(AnzhiKnobs.IND_ALPHA, AnzhiDefaults.IND_ALPHA)
 +        }
 +    }
 +
      private fun Int.dp(): Int {
          return context.resources.getDimensionPixelSize(this)
      }
++
++    companion object {
++        private const val DEFAULT_TEXT = "enzosphere\nwelcome home · 欢迎回家"
++    }
+ }

@@ -11,14 +11,11 @@ import com.anzhi.os.ui.dashboard.TodoItem
 import com.anzhi.os.ui.components.CornerCard
 import com.anzhi.os.ui.theme.*
 
-/**
- * 待办 Widget — 显示待办事项列表。
- *
- * @param todos 待办列表
- */
+/** 待办 Widget — 显示待办事项列表。 */
 @Composable
 fun TodosWidget(
-    todos: List<TodoItem> = emptyList()
+    todos: List<TodoItem> = emptyList(),
+    loaded: Boolean = false
 ) {
     CornerCard(
         modifier = Modifier
@@ -35,7 +32,7 @@ fun TodosWidget(
 
             if (todos.isEmpty()) {
                 Text(
-                    text = "今天没有待办",
+                    text = if (loaded) "今天没有待办" else "待办还没接上",
                     style = AnzhiTypography.bodySmall,
                     color = AnzhiTextTertiary
                 )
@@ -46,13 +43,13 @@ fun TodosWidget(
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
                     ) {
-                        // 状态标记
+
                         val prefix = if (todo.done) "✓ " else "○ "
+
                         val color = if (todo.done)
                             AnzhiTextTertiary
                         else when (todo.priority) {
-                            "high" -> AnzhiAccentOrange
-                            "urgent" -> AnzhiAccentRed
+                            "emergency", "urgent", "high", "must" -> AnzhiAccentRed
                             else -> AnzhiTextSecondary
                         }
 

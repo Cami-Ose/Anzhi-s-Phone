@@ -17,12 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.theme.*
 
-/**
- * 聊天气泡 — 用户（紫色）/ 安知（深色）/ 系统（灰色）三种样式。
- *
- * @param message 消息数据
- * @param modifier Modifier
- */
+/** 聊天气泡 — 用户（紫色）/ 安知（深色）/ 系统（灰色）三种样式。 */
 @Composable
 fun MessageBubble(
     message: ChatMessage,
@@ -38,7 +33,7 @@ fun MessageBubble(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         if (isSystem) {
-            // 系统消息：居中灰色小字
+
             Text(
                 text = message.content,
                 style = AnzhiTypography.bodySmall,
@@ -48,7 +43,7 @@ fun MessageBubble(
                     .align(Alignment.CenterHorizontally)
             )
         } else {
-            // 用户名标签
+
             Text(
                 text = if (isUser) "Cami" else "安知",
                 style = AnzhiTypography.chatLabel,
@@ -56,7 +51,6 @@ fun MessageBubble(
             )
             Spacer(Modifier.height(2.dp))
 
-            // 气泡
             Box(
                 modifier = Modifier
                     .widthIn(max = 280.dp)
@@ -74,28 +68,18 @@ fun MessageBubble(
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                // 流式渲染指示
-                if (message.isStreaming) {
-                    Text(
-                        text = message.content + "▊",
-                        style = AnzhiTypography.chatBody,
-                        color = AnzhiTextPrimary
-                    )
-                } else {
-                    Text(
-                        text = message.content,
-                        style = AnzhiTypography.chatBody,
-                        color = AnzhiTextPrimary
-                    )
-                }
+
+                Text(
+                    text = message.content,
+                    style = AnzhiTypography.chatBody,
+                    color = AnzhiTextPrimary
+                )
             }
         }
     }
 }
 
-/**
- * 正在输入指示器 — 安知思考时的三点动画占位。
- */
+/** 正在输入指示器 — 安知思考时的三点动画占位。 */
 @Composable
 fun TypingIndicator(
     visible: Boolean,

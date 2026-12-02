@@ -1,11 +1,6 @@
 package com.anzhi.os.ui.chat
 
-/**
- * 安知聊天状态 — 所有聊天 UI 状态集中管理。
- *
- * 由 AnzhiChatActivity 持有 MutableStateFlow<ChatState>,
- * CDP/WebSocket 回调更新字段 → Compose collectAsState() 自动重组。
- */
+/** 安知聊天状态 — 所有聊天 UI 状态集中管理。 */
 data class ChatState(
     // ── 消息 ──
     val messages: List<ChatMessage> = emptyList(),
@@ -22,36 +17,37 @@ data class ChatState(
     // ── 状态 ──
     val status: ChatStatus = ChatStatus.IDLE,
 
-    // ── CDP 状态 ──
-    val brainOnline: Boolean = true,
-    val captchaRequired: Boolean = false
+    // ── 系统状态（状态栏显示用） ──
+    val batteryPercent: Int = 50,
+    val batteryCharging: Boolean = false,
+    val wifiOn: Boolean = false,
+    val dndOn: Boolean = false,
+
+    // ── VPS 接入 ──
+    val vpsConfigured: Boolean = true
 )
 
-/** 聊天消息 */
+/** 聊天消息。 */
 data class ChatMessage(
     val id: String,
     val role: MessageRole,
     val content: String,
-    val timestamp: Long = System.currentTimeMillis(),
-    val isStreaming: Boolean = false
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 enum class MessageRole {
-    USER,        // Cami
-    ANZHI,       // 安知 AI
-    SYSTEM       // 系统提示
+    USER,        
+    ANZHI,       
+    SYSTEM       
 }
 
-/** 聊天状态枚举 */
 enum class ChatStatus {
-    IDLE,           // 空闲
-    THINKING,       // 安知正在思考/回复
-    LOCKED,         // 输入锁定（如 CDP 冲突）
-    DISCONNECTED,   // 与服务器断开
-    CAPTCHA         // 需要解盾
+    IDLE,           
+    THINKING,       
+    LOCKED,         
+    DISCONNECTED    
 }
 
-/** 侧栏会话信息 */
 data class ChatSessionInfo(
     val sessionId: String,
     val title: String,

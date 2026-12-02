@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  安知的运行时权限默认授予。
+
+  生效路径：/system_ext/etc/default-permissions/anzhi-runtime-grant.xml
+  由 device/bluejay/device.mk 的 PRODUCT_COPY_FILES 打入。
+
+  ⚠️ 这份只对 **dangerous** 级权限有效
+  （DefaultPermissionGrantPolicy.grantDefaultPermissionExceptions() 里
+  `if (!pm.isPermissionDangerous(name)) { 跳过并打 "Ignoring permission ... which isn't dangerous" }`）。
+  signature / signature|privileged / BIND_* 这几类走的是 privapp 白名单，
+  不在这份文件里 —— 见 vendor/anzhi/privapp-permissions/。
+
+  为什么需要它：READ_MEDIA_IMAGES 是 dangerous 级，platform 签名**不**自动授予。
+  不给这一条，AnzhiGallery 查 MediaStore 会抛 SecurityException。
+-->
+<exceptions>
+    <exception package="com.anzhi.os">
+        <!-- 相册：列最近的照片、按名字搜、取一张的路径 -->
+        <permission name="android.permission.READ_MEDIA_IMAGES" />
+    </exception>
+</exceptions>

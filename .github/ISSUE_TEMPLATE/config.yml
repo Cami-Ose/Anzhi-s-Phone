@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 本仓库只发布源码
+    url: https://github.com/Cami-Ose/Anzhi-s-Phone#readme
+    about: 不提供预编译的 ROM 镜像，也不受理「求 ROM」的请求。

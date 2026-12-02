@@ -5,12 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-/**
- * 安知手机 Material3 主题。
- *
- * 深色基调 + 紫罗兰主色（#8B5CF6）。
- * 使用 darkColorScheme 作为基座，覆盖所有 token 以匹配安知视觉语言。
- */
+/** 安知手机 Material3 主题。 */
 
 private val AnzhiColorScheme = darkColorScheme(
     primary = AnzhiPrimary,
@@ -40,7 +35,6 @@ fun AnzhiTheme(
     )
 }
 
-/** 便捷访问安知自定义色的扩展 */
 object AnzhiColors {
     val wifiOn get() = AnzhiWifiOn
     val batteryGood get() = AnzhiBatteryGood

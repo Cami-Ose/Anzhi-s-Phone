@@ -18,17 +18,7 @@ import com.anzhi.os.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
 
-/**
- * 聊天侧栏 — 显示会话历史列表，支持切换会话和搜索记忆。
- *
- * @param sessions 会话列表
- * @param currentSessionId 当前会话 ID
- * @param onSwitchSession 切换到指定会话
- * @param onNewSession 新建会话
- * @param onClose 关闭侧栏
- * @param onOpenSettings 打开 VPS 接入设置
- * @param onSearchMemory 搜索记忆（预留）
- */
+/** 聊天侧栏 — 显示会话历史列表，支持切换会话。 */
 @Composable
 fun ChatSidebar(
     sessions: List<ChatSessionInfo> = emptyList(),
@@ -51,7 +41,7 @@ fun ChatSidebar(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            // 侧栏头部
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,34 +94,44 @@ fun ChatSidebar(
 
             Spacer(Modifier.height(12.dp))
 
-            // 搜索框（预留）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(AnzhiInputBorder)
+                    .background(AnzhiInputBorder.copy(alpha = 0.4f))
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "搜索记忆…",
+                    text = "搜索记忆（还没接）",
                     style = AnzhiTypography.bodySmall,
-                    color = AnzhiTextTertiary
+                    color = AnzhiTextTertiary.copy(alpha = 0.7f)
                 )
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // 会话列表
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(sessions) { session ->
-                    SessionItem(
-                        session = session,
-                        isActive = session.sessionId == currentSessionId,
-                        onClick = { onSwitchSession(session.sessionId) }
-                    )
+            if (sessions.isEmpty()) {
+
+                Text(
+                    text = "还没有会话记录",
+                    style = AnzhiTypography.bodySmall,
+                    color = AnzhiTextTertiary
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(
+                        items = sessions,
+                        key = { it.sessionId }
+                    ) { session ->
+                        SessionItem(
+                            session = session,
+                            isActive = session.sessionId == currentSessionId,
+                            onClick = { onSwitchSession(session.sessionId) }
+                        )
+                    }
                 }
             }
         }
@@ -183,6 +183,7 @@ private fun formatTime(timestamp: Long): String {
     val now = System.currentTimeMillis()
     val diff = now - timestamp
     return when {
+
         diff < 60_000 -> "刚刚"
         diff < 3600_000 -> "${diff / 60_000}分钟前"
         diff < 86400_000 -> "${diff / 3600_000}小时前"

@@ -5,7 +5,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,20 +23,7 @@ import com.anzhi.os.ui.components.AnzhiStatusBar
 import com.anzhi.os.ui.theme.*
 import kotlinx.coroutines.launch
 
-/**
- * 聊天全屏 — 消息列表 + 输入框 + 侧栏手势。
- *
- * 右滑打开侧栏，左滑关闭。
- * 消息自动滚动到最新。
- *
- * @param state 聊天状态
- * @param onSendMessage 发送消息
- * @param onTextChange 输入文本变化
- * @param onSwitchSession 切换会话
- * @param onNewSession 新建会话
- * @param onToggleSidebar 切换侧栏
- * @param onClose 关闭聊天
- */
+/** 聊天全屏 — 消息列表 + 输入框 + 侧栏手势。 */
 @Composable
 fun ChatScreen(
     state: ChatState,
@@ -50,7 +39,6 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // 新消息时自动滚动到底部
     val messageCount = state.messages.size
     LaunchedEffect(messageCount) {
         if (messageCount > 0) {
@@ -59,24 +47,38 @@ fun ChatScreen(
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        // 主聊天区域
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+
+                .pointerInput(state.sidebarOpen) {
+                    var accumulated = 0f
                     detectHorizontalDragGestures(
-                        onDragEnd = { /* 手势由外部处理 */ },
-                        onHorizontalDrag = { _, _ -> }
+                        onDragStart = { accumulated = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            accumulated += dragAmount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            when {
+                                accumulated > 120f && !state.sidebarOpen -> onToggleSidebar()
+                                accumulated < -120f && state.sidebarOpen -> onToggleSidebar()
+                            }
+                        }
                     )
                 }
         ) {
-            // 顶部状态栏
+
             AnzhiStatusBar(
                 sidePadding = 16.dp,
-                timeText = currentTimeForChat()  // lazy static
+                timeText = null,   
+                batteryPercent = state.batteryPercent,
+                batteryCharging = state.batteryCharging,
+                wifiOn = state.wifiOn,
+                dndOn = state.dndOn
             )
 
-            // 聊天头部
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -89,6 +91,11 @@ fun ChatScreen(
                     color = AnzhiTextSecondary,
                     modifier = Modifier
                         .padding(end = 8.dp)
+
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onToggleSidebar() }
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onDragEnd = { onToggleSidebar() },
@@ -105,44 +112,42 @@ fun ChatScreen(
                 Text(
                     text = "✕",
                     style = AnzhiTypography.body,
-                    color = AnzhiTextTertiary,
-                    modifier = Modifier.padding(4.dp)
+                    color = AnzhiTextSecondary,
+                    modifier = Modifier
+
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onClose() }
+                        .padding(8.dp)
                 )
             }
 
-            // 连接/CDP 状态提示
-            if (state.captchaRequired) {
+            if (!state.vpsConfigured) {
+
                 Text(
-                    text = "⚠ Google 以为我是机器人…需要你在 Gemini 网页上点验证 🦓",
+
+                    text = "还没接上大脑：网关地址和令牌尚未填全 · 点这里去「接入」→",
                     style = AnzhiTypography.bodySmall,
                     color = AnzhiAccentOrange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AnzhiAccentOrange.copy(alpha = 0.1f))
-                        .padding(8.dp)
+                        .background(AnzhiAccentOrange.copy(alpha = 0.12f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onOpenSettings() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
 
-            if (!state.brainOnline) {
-                Text(
-                    text = "大脑已切换到备用系统，回复可能较慢",
-                    style = AnzhiTypography.bodySmall,
-                    color = AnzhiSystemMsg,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AnzhiSystemMsg.copy(alpha = 0.1f))
-                        .padding(8.dp)
-                )
-            }
-
-            // 消息列表
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
                 if (state.messages.isEmpty()) {
-                    // 空态
+
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -168,7 +173,6 @@ fun ChatScreen(
                         MessageBubble(message = msg)
                     }
 
-                    // 正在输入指示
                     if (state.status == ChatStatus.THINKING) {
                         item {
                             TypingIndicator(visible = true)
@@ -177,7 +181,6 @@ fun ChatScreen(
                 }
             }
 
-            // 输入框
             ChatInput(
                 text = state.inputText,
                 onTextChange = onTextChange,
@@ -186,7 +189,6 @@ fun ChatScreen(
             )
         }
 
-        // 侧栏覆盖
         AnimatedVisibility(
             visible = state.sidebarOpen,
             enter = slideInHorizontally(
@@ -209,9 +211,4 @@ fun ChatScreen(
             )
         }
     }
-}
-
-private fun currentTimeForChat(): String {
-    return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-        .format(java.util.Date())
 }

@@ -14,13 +14,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
-/**
- * 像素字体时间 — 大号锁屏时间显示，每秒刷新。
- * 数字变化时带淡入淡出动画。
- *
- * @param timeText 时间文本（null = 自动获取）
- * @param showSeconds 是否显示秒数
- */
+/** 像素字体时间 — 大号锁屏时间显示，每秒刷新。 */
 @Composable
 fun PixelTimeText(
     timeText: String? = null,
@@ -29,7 +23,6 @@ fun PixelTimeText(
 ) {
     var displayText by remember { mutableStateOf(timeText ?: currentTime(showSeconds)) }
 
-    // 每秒刷新时间
     if (timeText == null) {
         LaunchedEffect(showSeconds) {
             while (true) {

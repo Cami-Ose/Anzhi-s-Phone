@@ -3,16 +3,11 @@ package com.anzhi.os
 import android.content.Context
 import android.os.SystemProperties
 
-/**
- * VPS 接入配置（网关地址 + 接口令牌）。
- *
- * 读取优先级：她在设置界面填的值（app 私有 SharedPreferences）> 系统属性 > 空。
- * 属性那条只是开发期 `adb shell setprop` 的临时后门——/system/build.prop 世界可读，
- * 任何 app `getprop` 都能拿走，所以令牌不烤进镜像。
- */
+/** VPS 接入配置（网关地址 + 接口令牌）。 */
 object VpsConfig {
 
-    private const val PREFS = "anzhi_config"
+    /** 这份 prefs 是全 app 共用的配置文件名 —— `AnzhiManagerService`（server … */
+    internal const val PREFS = "anzhi_config"
     private const val KEY_API_URL = "vps_api_url"
     private const val KEY_API_TOKEN = "vps_api_token"
 
@@ -32,18 +27,23 @@ object VpsConfig {
 
     fun propToken(): String = SystemProperties.get("persist.vendor.anzhi.token", "")
 
-    fun save(context: Context, url: String, token: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_API_URL, url.trim().trimEnd('/'))
+    /** 存接入信息，返回**是否真的落盘**。 */
+    fun save(context: Context, url: String, token: String): Boolean {
+
+        val normalized = url.trim().trimEnd('/').let {
+            if (it.isNotEmpty() && !it.contains("://")) "https://$it" else it
+        }
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_API_URL, normalized)
             .putString(KEY_API_TOKEN, token.trim())
-            .apply()
+            .commit()
     }
 
-    fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    fun clear(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_API_URL)
             .remove(KEY_API_TOKEN)
-            .apply()
+            .commit()
     }
 
     private fun pref(context: Context, key: String): String =

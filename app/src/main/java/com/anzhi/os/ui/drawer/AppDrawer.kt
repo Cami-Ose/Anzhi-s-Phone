@@ -21,20 +21,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.theme.*
 
-/**
- * 应用抽屉 — 左侧滑出的应用启动器。
- *
- * 显示智能排序的应用列表（基于使用频率和时间段）。
- * 点击应用 → onLaunchApp(packageName)。
- *
- * @param apps 应用列表
- * @param onLaunchApp 启动应用回调
- * @param onClose 关闭抽屉回调
- */
+/** 应用抽屉 — 左侧滑出的应用启动器。 */
 data class AppItem(
     val packageName: String,
     val label: String,
-    val iconRes: Int  // 实际项目中应使用 PackageManager 获取
+    val iconRes: Int  
 )
 
 @Composable
@@ -44,11 +35,6 @@ fun AppDrawer(
     onClose: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // 默认示例应用（实际数据由 AnzhiDrawerProvider 提供）
-    val displayApps = remember(apps) {
-        if (apps.isEmpty()) sampleApps else apps
-    }
-
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -60,7 +46,7 @@ fun AppDrawer(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            // 顶部：标题 + 关闭
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -87,18 +73,29 @@ fun AppDrawer(
 
             Spacer(Modifier.height(12.dp))
 
-            // 应用网格
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(displayApps) { app ->
-                    AppIcon(
-                        app = app,
-                        onClick = { onLaunchApp(app.packageName) }
-                    )
+            if (apps.isEmpty()) {
+                Text(
+                    text = "读取不到已安装应用",
+                    style = AnzhiTypography.bodySmall,
+                    color = AnzhiTextTertiary
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+
+                    items(
+                        items = apps,
+                        key = { it.packageName }
+                    ) { app ->
+                        AppIcon(
+                            app = app,
+                            onClick = { onLaunchApp(app.packageName) }
+                        )
+                    }
                 }
             }
         }
@@ -120,7 +117,7 @@ private fun AppIcon(
                 indication = null
             ) { onClick() }
     ) {
-        // 应用图标（占位：用纯色方块 + 首字母）
+
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -137,7 +134,7 @@ private fun AppIcon(
                 )
             } else {
                 Text(
-                    text = app.label.take(1),
+                    text = app.label.firstCodePointOrEmpty(),
                     style = AnzhiTypography.pixelTitle,
                     color = AnzhiTextPrimary
                 )
@@ -155,21 +152,10 @@ private fun AppIcon(
     }
 }
 
-private val sampleApps = listOf(
-    AppItem("com.android.chrome", "Chrome", 0),
-    AppItem("com.google.android.apps.messaging", "短信", 0),
-    AppItem("com.google.android.dialer", "电话", 0),
-    AppItem("com.google.android.gm", "Gmail", 0),
-    AppItem("com.google.android.apps.maps", "地图", 0),
-    AppItem("com.google.android.youtube", "YouTube", 0),
-    AppItem("com.android.settings", "设置", 0),
-    AppItem("com.google.android.calendar", "日历", 0),
-    AppItem("com.google.android.apps.photos", "相册", 0),
-    AppItem("com.google.android.apps.docs", "文档", 0),
-    AppItem("com.android.vending", "商店", 0),
-    AppItem("com.google.android.apps.wellbeing", "健康", 0),
-    AppItem("com.android.clock", "时钟", 0),
-    AppItem("com.android.calculator2", "计算器", 0),
-    AppItem("com.android.contacts", "联系人", 0),
-    AppItem("com.android.filemanager", "文件", 0)
-)
+/** 取首个码点（`take(1)` 按 UTF-16 码元切，emoji 会剩下半个孤立代理） */
+private fun String.firstCodePointOrEmpty(): String {
+    if (isEmpty()) return ""
+    val cp = codePointAt(0)
+    val n = Character.charCount(cp)
+    return if (n > length) this else substring(0, n)
+}

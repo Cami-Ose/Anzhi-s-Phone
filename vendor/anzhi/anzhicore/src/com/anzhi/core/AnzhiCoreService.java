@@ -35,7 +35,6 @@ public class AnzhiCoreService extends Service {
 
     private static final String TAG = "AnzhiCore";
 
-    // 截屏是 binder 线程上同步等的跨进程回调，超过这个时间就当它拿不到
     private static final long CAPTURE_TIMEOUT_MS = 2_000L;
     private static final int CAPTURE_JPEG_QUALITY = 85;
 
@@ -43,22 +42,18 @@ public class AnzhiCoreService extends Service {
 
         @Override
         public ParcelFileDescriptor captureScreen(int displayId) {
-            // BP4A 把 app 侧取 display token 的接口整条删掉了（SurfaceControl.getInternalDisplayToken /
-            // getPhysicalDisplayToken 在 frameworks/base/core/java/android/** 里已 0 命中），此路编不过。
-            // 现走 IWindowManager.screenCapture：oneway + IScreenCaptureCallback，
-            // WMS 侧闸门只有 READ_FRAME_BUFFER（WindowManagerService.screenCapture() 开头），
-            // display token 由 system_server 内部补全。
+
             final ScreenCapture.ScreenCaptureResult[] holder =
                     new ScreenCapture.ScreenCaptureResult[1];
             final Exception[] failure = new Exception[1];
             final CountDownLatch latch = new CountDownLatch(1);
 
-            // Builder 默认策略是 REDACT（把 secure/protected 窗涂黑）。这里要的是明确失败，
-            // 不是给调用方一张"看起来像黑屏"的假图 —— 假图会让安知以为屏幕真的是黑的。
+            // R10：secure 走 CAPTURE（SurfaceFlinger 另查 CAPTURE_BLACKOUT_CONTENT，
+            // 所以 app manifest 那份声明必须一起在）；protected 是 DRM，保持失败。
             ScreenCapture.ScreenCaptureParams params =
                     new ScreenCapture.ScreenCaptureParams.Builder(displayId)
                             .setSecureContentPolicy(ScreenCapture.ScreenCaptureParams
-                                    .SECURE_CONTENT_POLICY_THROW_EXCEPTION)
+                                    .SECURE_CONTENT_POLICY_CAPTURE)
                             .setProtectedContentPolicy(ScreenCapture.ScreenCaptureParams
                                     .PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
                             .setIncludeSystemOverlays(true)
@@ -91,7 +86,7 @@ public class AnzhiCoreService extends Service {
             }
 
             if (failure[0] != null) {
-                // 银行/密码这类带 secure 窗的页面会走到这里（SENSITIVE_CONTENT），是预期结果
+
                 Log.w(TAG, "captureScreen: 系统拒绝, displayId=" + displayId
                         + " → " + failure[0].getMessage());
                 return null;
@@ -105,7 +100,7 @@ public class AnzhiCoreService extends Service {
             long startedAt = SystemClock.uptimeMillis();
             try {
                 hardwareBmp = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                // 硬位图不能直接 compress()，必须落到 CPU 内存这一份
+
                 softwareBmp = hardwareBmp.copy(Bitmap.Config.ARGB_8888, false);
 
                 File tmp = File.createTempFile("anzhi_shot", ".jpg", getCacheDir());
@@ -114,8 +109,7 @@ public class AnzhiCoreService extends Service {
                 }
                 long bytes = tmp.length();
                 pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
-                // 目录项立刻删：fd 仍然可读，最后一个 close 之后 inode 自动回收，
-                // cacheDir 里不会攒出截图垃圾
+
                 tmp.delete();
                 Log.i(TAG, "captureScreen: ok displayId=" + displayId + " "
                         + softwareBmp.getWidth() + "x" + softwareBmp.getHeight()
@@ -179,7 +173,6 @@ public class AnzhiCoreService extends Service {
                 coords[0].x = x1;
                 coords[0].y = y1;
 
-                // ACTION_DOWN
                 MotionEvent down = MotionEvent.obtain(
                         downTime, downTime,
                         MotionEvent.ACTION_DOWN, 1, props, coords,
@@ -187,7 +180,6 @@ public class AnzhiCoreService extends Service {
                 getSystemService(InputManager.class).injectInputEvent(down,
                         InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
 
-                // ACTION_MOVE interpolated
                 for (int i = 1; i <= steps; i++) {
                     float t = (float) i / steps;
                     coords[0].x = x1 + (x2 - x1) * t;
@@ -206,7 +198,6 @@ public class AnzhiCoreService extends Service {
                     }
                 }
 
-                // ACTION_UP
                 coords[0].x = x2;
                 coords[0].y = y2;
                 MotionEvent up = MotionEvent.obtain(
@@ -320,12 +311,7 @@ public class AnzhiCoreService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        // addService 需要 servicemanager 的 add 权，本进程跑在普通 app uid 上拿不到
-        // （platform 签名只解决"权限给不给"，不解决 servicemanager 的 SELinux add 约束）。
-        // 实机证据：这一行不加 try 时，onCreate 抛出 → 进程崩 → ActivityManager 每 1000ms
-        // 重启一次服务、`service list` 永远查不到 anzhi_core，整晚空转烧 CPU。
-        // 所以注册失败必须只是"记一笔"，不能带走整个进程：调用方（AnzhiManagerService）
-        // 走 bindService，onBind 返回的就是同一个 mBinder，那条路不受 uid 限制。
+
         try {
             ServiceManager.addService("anzhi_core", mBinder);
             Log.i(TAG, "AnzhiCoreService registered as 'anzhi_core'");

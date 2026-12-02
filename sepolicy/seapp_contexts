@@ -1,2 +1,15 @@
-# AnzhiCoreService 独立进程 → anzhi_core_app SELinux 域
-user=system seinfo=platform name=com.anzhi.core domain=anzhi_core_app type=anzhi_data_file
+# Anzhi 进程 → 自建 SELinux 域
+#
+# ⚠️ 这里刻意不给 com.anzhi.os / com.anzhi.core 加条目，让它们留在默认的 platform_app。
+#
+# 原条目写的是 `user=system ... name=com.anzhi.core`，而 `system` 只匹配 UID 1000，
+# 应用进程是 `_app` ⇒ 它一次都没生效过，两个进程实测都在 platform_app（`ps -AZ` 可查）。
+#
+# 改成 `user=_app` 能让条目生效，但**不能改**：anzhi_app / anzhi_core_app 分别只有
+# 65 / 18 条授权，补不齐 platform_app 默认具备的 app_data_file、system_file、netd、
+# 各 service_manager 权限 —— 切过去会让 /data/user/0/com.anzhi.os 读写不了，服务直接起不来。
+#
+# 那 3 个属性读不到的问题走另一条路：在 anzhi_service.te 里给 vendor_anzhi_prop 补上
+# vendor_public_property_type，并给 platform_app 加读授权。域不动，服务风险为零。
+#
+# 真要切域，前置条件是把 anzhi_app 的授权补到能覆盖 platform_app（含 app_data_file 读写）。

@@ -18,13 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.theme.AnzhiColors
 
-/**
- * 安知拨动开关 — 类似 iOS 风格，用于 WiFi/DND 等开关。
- *
- * @param checked 当前状态
- * @param onCheckedChange 状态变化回调
- * @param size 开关尺寸（宽度），高度 = size * 0.55
- */
+/** 安知拨动开关 — 类似 iOS 风格，用于 WiFi/DND 等开关。 */
 @Composable
 fun FusionSwitch(
     checked: Boolean,
@@ -59,13 +53,12 @@ fun FusionSwitch(
                 indication = null
             ) { onCheckedChange(!checked) }
     ) {
-        // 轨道
+
         drawRoundRect(
             color = trackColor,
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(height.toPx() / 2)
         )
 
-        // 滑块
         drawCircle(
             color = AnzhiColors.toggleThumb.copy(alpha = thumbAlpha),
             radius = thumbRadius.toPx(),
@@ -75,7 +68,6 @@ fun FusionSwitch(
             )
         )
 
-        // 滑块微阴影
         drawCircle(
             color = Color.Black.copy(alpha = 0.15f),
             radius = thumbRadius.toPx() + 1f,

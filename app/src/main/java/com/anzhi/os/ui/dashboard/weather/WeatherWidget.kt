@@ -10,11 +10,7 @@ import com.anzhi.os.ui.dashboard.WeatherData
 import com.anzhi.os.ui.components.CornerCard
 import com.anzhi.os.ui.theme.*
 
-/**
- * 天气 Widget — 显示当前天气状况。
- *
- * @param weather 天气数据（从 Pixel 原生 API 获取后 push）
- */
+/** 天气 Widget — 显示当前天气状况。 */
 @Composable
 fun WeatherWidget(
     weather: WeatherData = WeatherData()

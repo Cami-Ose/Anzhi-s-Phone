@@ -5,6 +5,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,29 +17,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.ui.components.*
 import com.anzhi.os.ui.theme.*
+import kotlin.math.roundToInt
 
-/**
- * 控制面板 — 快速开关 + 亮度/音量滑条 + 音乐播放器。
- *
- * 从仪表盘底部滑入，覆盖半个屏幕。
- * 下滑手势或点击关闭按钮收起。
- *
- * @param wifiOn WiFi 状态
- * @param dndOn 勿扰模式
- * @param brightness 亮度 0-100
- * @param volume 音量 0-100
- * @param bodyConnected 身体连接状态（蓝牙等）
- * @param batteryPercent 电量
- * @param onToggleWifi WiFi 开关回调
- * @param onToggleDnd DND 开关回调
- * @param onBrightnessChange 亮度变化回调
- * @param onVolumeChange 音量变化回调
- * @param onClose 关闭面板回调
- */
+/** 控制面板 — 快速开关 + 亮度/音量滑条 + 音乐播放器。 */
 @Composable
 fun ControlPanel(
     wifiOn: Boolean = false,
@@ -46,40 +33,28 @@ fun ControlPanel(
     volume: Int = 60,
     bodyConnected: Boolean = false,
     batteryPercent: Int = 50,
+    flashlightOn: Boolean = false,
+    autoRotateOn: Boolean = false,
     onToggleWifi: (Boolean) -> Unit = {},
     onToggleDnd: (Boolean) -> Unit = {},
+    onToggleFlashlight: (Boolean) -> Unit = {},
+    onToggleAutoRotate: (Boolean) -> Unit = {},
     onBrightnessChange: (Int) -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onClose: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // 快捷开关列表
-    val quickToggles = remember(wifiOn, dndOn) {
+
+    val quickToggles = remember(wifiOn, dndOn, flashlightOn, autoRotateOn) {
         listOf(
-            ToggleItem("wifi", "WiFi", 0, wifiOn) {
-                onToggleWifi(!wifiOn)
-            },
-            ToggleItem("bluetooth", "蓝牙", 0, bodyConnected) {
-                // TODO: 蓝牙开关
-            },
-            ToggleItem("dnd", "勿扰", 0, dndOn) {
-                onToggleDnd(!dndOn)
-            },
-            ToggleItem("flashlight", "手电", 0, false) {
-                // TODO: 手电筒
-            },
-            ToggleItem("rotate", "旋转", 0, false) {
-                // TODO: 自动旋转
-            },
-            ToggleItem("powersave", "省电", 0, false) {
-                // TODO: 省电模式
-            },
-            ToggleItem("hotspot", "热点", 0, false) {
-                // TODO: 热点
-            },
-            ToggleItem("cast", "投屏", 0, false) {
-                // TODO: 投屏
-            }
+            ToggleItem("wifi", "WiFi", 0, wifiOn) { onToggleWifi(!wifiOn) },
+            ToggleItem("bluetooth", "蓝牙", 0, false, enabled = false) {},
+            ToggleItem("dnd", "勿扰", 0, dndOn) { onToggleDnd(!dndOn) },
+            ToggleItem("flashlight", "手电", 0, flashlightOn) { onToggleFlashlight(!flashlightOn) },
+            ToggleItem("rotate", "旋转", 0, autoRotateOn) { onToggleAutoRotate(!autoRotateOn) },
+            ToggleItem("powersave", "省电", 0, false, enabled = false) {},
+            ToggleItem("hotspot", "热点", 0, false, enabled = false) {},
+            ToggleItem("cast", "投屏", 0, false, enabled = false) {}
         )
     }
 
@@ -96,13 +71,13 @@ fun ControlPanel(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            // 顶部：拖拽指示条 + 标题 + 关闭
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 拖拽指示条
+
                 Box(
                     modifier = Modifier
                         .width(36.dp)
@@ -131,7 +106,6 @@ fun ControlPanel(
 
             Spacer(Modifier.height(16.dp))
 
-            // 快捷开关网格
             QuickToggleGrid(
                 items = quickToggles,
                 columns = 4
@@ -139,17 +113,15 @@ fun ControlPanel(
 
             Spacer(Modifier.height(16.dp))
 
-            // 亮度滑条
             SliderRow(
                 label = "亮度",
                 value = brightness,
-                iconLeft = "☀",  // 简化：实际应使用 Icon
+                iconLeft = "☀",  
                 onValueChange = onBrightnessChange
             )
 
             Spacer(Modifier.height(8.dp))
 
-            // 音量滑条
             SliderRow(
                 label = "音量",
                 value = volume,
@@ -159,14 +131,12 @@ fun ControlPanel(
 
             Spacer(Modifier.height(16.dp))
 
-            // 音乐播放器
             MusicPlayer(
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(8.dp))
 
-            // 电池信息
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
@@ -202,7 +172,7 @@ private fun SliderRow(
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 图标
+
         Text(
             text = iconLeft,
             style = AnzhiTypography.body,
@@ -211,13 +181,12 @@ private fun SliderRow(
         )
         Spacer(Modifier.width(4.dp))
 
-        // 竖向滑条（横着放，实际为水平拖动）
         Box(
             modifier = Modifier
                 .weight(1f)
                 .height(40.dp)
         ) {
-            // 水平滑块改用简化实现：用 Canvas 的 Slider 替代
+
             HorizontalSlider(
                 value = value,
                 onValueChange = onValueChange
@@ -226,7 +195,6 @@ private fun SliderRow(
 
         Spacer(Modifier.width(8.dp))
 
-        // 数值
         Text(
             text = "$value",
             style = AnzhiTypography.bodySmall,
@@ -237,18 +205,30 @@ private fun SliderRow(
     }
 }
 
-/**
- * 简化水平滑块 — 用于控制面板亮度/音量调节。
- */
+/** 简化水平滑块 — 用于控制面板亮度/音量调节。 */
 @Composable
 private fun HorizontalSlider(
     value: Int,
     onValueChange: (Int) -> Unit
 ) {
+    fun emit(x: Float, width: Int) {
+        if (width <= 0) return
+        onValueChange(((x / width) * 100f).roundToInt().coerceIn(0, 100))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(vertical = 8.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset -> emit(offset.x, size.width) }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    emit(change.position.x, size.width)
+                }
+            }
     ) {
         Box(
             modifier = Modifier
@@ -267,4 +247,3 @@ private fun HorizontalSlider(
     }
 }
 
-// AnzhiDrawerBg 和 AnzhiAccentGreen 已通过 com.anzhi.os.ui.theme.* 导入

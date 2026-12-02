@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,18 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anzhi.os.ui.theme.*
 
-/**
- * 聊天输入框 — 底部固定，带发送按钮和锁定状态。
- *
- * @param text 当前输入文本
- * @param onTextChange 文本变化回调
- * @param onSend 发送回调
- * @param locked 是否锁定（安知思考时禁止输入）
- */
+/** 聊天输入框 — 底部固定，带发送按钮和锁定状态。 */
 @Composable
 fun ChatInput(
     text: String,
@@ -39,10 +35,10 @@ fun ChatInput(
             .fillMaxWidth()
             .background(AnzhiInputBg)
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .navigationBarsPadding(),  // 避开系统导航栏
+            .navigationBarsPadding(),  
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 输入框
+
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -60,6 +56,13 @@ fun ChatInput(
                 cursorBrush = SolidColor(AnzhiPrimary),
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !locked,
+
+                singleLine = false,
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(
+                    onSend = { if (text.isNotBlank() && !locked) onSend() }
+                ),
                 decorationBox = { innerTextField ->
                     if (text.isEmpty() && !locked) {
                         Text(
@@ -77,7 +80,6 @@ fun ChatInput(
 
         Spacer(Modifier.width(8.dp))
 
-        // 发送按钮
         val sendEnabled = text.isNotBlank() && !locked
 
         Box(

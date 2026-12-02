@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Bundle
-import android.os.SystemProperties
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -18,7 +17,8 @@ import androidx.compose.runtime.*
 import com.anzhi.os.AnzhiAuditLog
 import com.anzhi.os.AnzhiManagerService
 import com.anzhi.os.AnzhiSessionStore
-import com.anzhi.os.AnzhiSocket
+import com.anzhi.os.AnzhiWakeManager
+import com.anzhi.os.VpsConfig
 import com.anzhi.os.action.ActionExecutor
 import com.anzhi.os.cdp.*
 import com.anzhi.os.ui.chat.*
@@ -28,31 +28,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
-/**
- * 安知聊天 Activity — Cami 长按电源键唤起的主聊天界面（Compose 版）。
- *
- * 原 WebView 版 → 纯 Kotlin Compose 迁移。
- * M1 换源：大脑从"官网 CDP"换成"直连 VPS API"，CDP 降为备用。
- *   - VPS 直连大脑（VpsBrainProvider，主）
- *   - CDP WebView 管理（WebViewManager → GeminiCdpWebProvider，备用）
- *   - 自动切换器（AnzhiBrainSwitcher）
- *   - 消息流编排（AnzhiChatSession）
- *   - WebSocket（AnzhiSocket）→ chat_sync / today_log
- *
- * 数据流：
- *   CDP/ChatSession 回调 → MutableStateFlow<ChatState> → Compose collectAsState() 自动重组
- *
- * 铁律：
- *   - Invariant 8: speak 不进通知栏——安知回复渲染在聊天界面，不弹通知
- */
+/** 安知聊天 Activity — Cami 长按电源键唤起的主聊天界面（Compose 版）。 */
 class AnzhiChatActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "AnzhiChatActivity"
 
-        // VPS WebSocket 地址默认值（SystemProperties persist.vendor.anzhi.server_url 未设置时兜底）
-        private const val VPS_WS_URL_DEFAULT = "ws://your-vps-ip:8080/anzhi"
+        /** UI 侧消息条数上限，与 getSessionHistoryJson 的 limit 保持一致。 */
+        private const val MAX_UI_MESSAGES = 100
 
         fun launch(context: Context, sessionId: String? = null) {
             val intent = Intent(context, AnzhiChatActivity::class.java).apply {
@@ -69,15 +54,12 @@ class AnzhiChatActivity : ComponentActivity() {
 
     private lateinit var sessionStore: AnzhiSessionStore
     private lateinit var auditLog: AnzhiAuditLog
-    private lateinit var socket: AnzhiSocket
-    private lateinit var webViewManager: WebViewManager
-    /** CDP 备用供应者（CAPTCHA 解盾广播接收器需要用它重置状态） */
-    private var cdpProvider: GeminiCdpWebProvider? = null
     /** M2：手机 DS 执行器（VPS 工具调用 → 手机操作 → 结果回传），仅用于日志/后续扩展 */
     private var dsExecutor: DsExecutor? = null
-    private lateinit var brainSwitcher: AnzhiBrainSwitcher
+    /** M3：当前正在显示的内容卡（全屏 html）。 */
+    private var contentDialog: android.app.Dialog? = null
+    private lateinit var brainProvider: VpsBrainProvider
     private lateinit var chatSession: AnzhiChatSession
-    private lateinit var deviceId: String
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -94,30 +76,27 @@ class AnzhiChatActivity : ComponentActivity() {
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             if (level >= 0 && scale > 0) {
-                batteryLevel = (level * 100 / scale)
+                val pct = level * 100 / scale
+                batteryLevel = pct
+                val charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    .let {
+                        it == BatteryManager.BATTERY_STATUS_CHARGING ||
+                            it == BatteryManager.BATTERY_STATUS_FULL
+                    }
+
+                _chatState.update { s ->
+                    s.copy(batteryPercent = pct, batteryCharging = charging)
+                }
             }
         }
     }
 
-    /** 监听 CaptchaActivity 解盾完成广播（"com.anzhi.os.CAPTCHA_RESOLVED"）→ 重置 CDP 卡死状态 */
-    private val captchaResolvedReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            Log.i(TAG, "收到 CAPTCHA_RESOLVED 广播 → 恢复 CDP 可用")
-            // 仅改布尔/Int 加日志，直接调即可
-            cdpProvider?.onCaptchaResolved()
-            cdpProvider?.resetFailures()
-        }
-    }
-
-    // ─────────────────────────────────────
-    // Activity 生命周期
-    // ─────────────────────────────────────
+    // ── Activity 生命周期 ──
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.i(TAG, "安知聊天 Activity 启动（Compose）")
 
-        // 全屏 + 保持屏幕常亮
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -125,18 +104,18 @@ class AnzhiChatActivity : ComponentActivity() {
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // 初始化基础设施
         initInfrastructure()
 
-        // 初始化 CDP 组件
-        initCdp()
+        initBrain()
 
-        // 初始化聊天会话
         val sessionId = intent.getStringExtra("sessionId")
         initChatSession(sessionId)
 
-        // 注册电池广播
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+        syncNetworkState()
+
+        refreshVpsConfigured()
 
         // ── Compose 内容 ──
         setContent {
@@ -158,15 +137,61 @@ class AnzhiChatActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshVpsConfigured()
+
+        syncNetworkState()
+    }
+
+    /** singleTask 复用实例：唤醒通知点击走这条，把安知那句话接进聊天 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        val text = intent.getStringExtra(AnzhiWakeManager.EXTRA_WAKE_TEXT)
+        if (intent.getBooleanExtra(AnzhiWakeManager.EXTRA_FROM_WAKE, false) && !text.isNullOrBlank()) {
+            Log.i(TAG, "唤醒通知点进来了，把安知那句话放进聊天: ${text.take(50)}")
+            addAnzhiMessage(text)
+        }
+    }
+
+    /** 读一次真实的 WiFi / 勿扰状态。 */
+    private fun syncNetworkState() {
+        val wifi = try {
+            (applicationContext.getSystemService(Context.WIFI_SERVICE)
+                as? android.net.wifi.WifiManager)?.isWifiEnabled ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "读 WiFi 状态失败: ${e.javaClass.simpleName} ${e.message}")
+            false
+        }
+        val dnd = try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+            val filter = nm?.currentInterruptionFilter
+            filter != null && filter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+        } catch (e: Exception) {
+            Log.w(TAG, "读勿扰状态失败: ${e.javaClass.simpleName} ${e.message}")
+            false
+        }
+        _chatState.update { s -> s.copy(wifiOn = wifi, dndOn = dnd) }
+    }
+
+    /** 引导条的可见性：网关地址与令牌都非空才算"已接入"。 */
+    private fun refreshVpsConfigured() {
+        val configured = com.anzhi.os.VpsConfig.apiUrl(this).isNotBlank() &&
+            com.anzhi.os.VpsConfig.apiToken(this).isNotBlank()
+        _chatState.update { s -> s.copy(vpsConfigured = configured) }
+    }
+
     override fun onDestroy() {
         Log.i(TAG, "安知聊天 Activity 销毁")
+
+        contentDialog?.dismiss()
         scope.cancel()
         chatSession.destroy()
-        brainSwitcher.shutdown()
-        webViewManager.unbindService()
-        socket.disconnect()
+        brainProvider.shutdown()
+
         try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
-        try { unregisterReceiver(captchaResolvedReceiver) } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -178,115 +203,65 @@ class AnzhiChatActivity : ComponentActivity() {
         return super.onKeyLongPress(keyCode, event)
     }
 
-    // ─────────────────────────────────────
-    // 初始化
-    // ─────────────────────────────────────
+    // ── 初始化 ──
 
     private fun initInfrastructure() {
-        deviceId = android.provider.Settings.Secure.getString(
-            contentResolver,
-            android.provider.Settings.Secure.ANDROID_ID
-        ) ?: ""
-
         sessionStore = AnzhiSessionStore(this)
         auditLog = AnzhiAuditLog(this)
-
-        // WS 地址优先级与 AnzhiManagerService.connectToServer 一致：属性 > 旧 SharedPreferences > 占位默认
-        val wsUrl = SystemProperties.get("persist.vendor.anzhi.server_url", "")
-            .ifBlank {
-                getSharedPreferences("anzhi_config", MODE_PRIVATE)
-                    .getString("anzhi_server_url", "").orEmpty()
-            }
-            .ifBlank { VPS_WS_URL_DEFAULT }
-
-        socket = AnzhiSocket(wsUrl, deviceId).also { s ->
-            s.statusCallback = { status ->
-                Log.i(TAG, "WS 状态: $status")
-                // 回调跑在 OkHttp 线程上，可能早于 initChatSession 赋值，lateinit 未初始化会崩整个进程
-                if (status == "disconnected" && this::chatSession.isInitialized) {
-                    chatSession.onStateChanged?.invoke(
-                        AnzhiChatSession.ChatState.DISCONNECTED
-                    )
-                }
-            }
-        }
-
-        if (wsUrl.contains("your-vps-ip")) {
-            Log.i(TAG, "WebSocket 旧链路未配置（占位地址 $wsUrl）——跳过连接，聊天走 VPS /proxy_chat")
-        } else {
-            socket.connect()
-        }
     }
 
-    private fun initCdp() {
-        webViewManager = WebViewManager(this)
-        val cdpProvider = GeminiCdpWebProvider(webViewManager)
-        this.cdpProvider = cdpProvider
+    private fun initBrain() {
+        if (com.anzhi.os.VpsConfig.apiToken(this).isBlank()) {
+            Log.w(TAG, "VPS 接口令牌为空：聊天将无法回复，去 聊天页侧栏「接入」填写")
+        } else {
 
-        // VPS 直连大脑配置：界面填的值优先，系统属性只做开发期兜底
-        val vpsApiUrl = com.anzhi.os.VpsConfig.apiUrl(this)
-        val apiToken = com.anzhi.os.VpsConfig.apiToken(this)
-        if (apiToken.isBlank()) {
-            Log.w(TAG, "VPS 接口令牌为空：聊天将退回本地/备用模式，去 设置 → VPS 接入 填写")
+            Log.i(
+                TAG,
+                "VPS 接入已配置：token=${com.anzhi.os.VpsConfig.apiToken(this).length} 字符，" +
+                    "url=${com.anzhi.os.VpsConfig.apiUrl(this).length} 字符"
+            )
         }
 
-        // M2：手机 DS 执行器——VPS 返回工具调用（action/launch_app/speak/pop_content/screenshot）
-        // 手机执行 → 结果回传 VPS 续轮，直到拿到最终文本。onSpeak 接聊天界面渲染路径。
         val actionExecutor = ActionExecutor(
             context = this,
             displayId = 0,
             onSpeak = { text, voice, emotion ->
+
                 Log.i(TAG, "安知说话(DS): $text (voice=$voice, emotion=$emotion)")
-                // Invariant 8: speak 渲染进聊天界面，不弹通知
-                scope.launch(Dispatchers.Main) { addAnzhiMessage(text) }
+
+                scope.launch(Dispatchers.Main) {
+                    try {
+                        addAnzhiMessage(text)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "speak 渲染失败（非致命）: ${e.javaClass.simpleName} ${e.message}")
+                    }
+                }
             }
         )
         val dsExecutor = DsExecutor(
             context = this,
             actionExecutor = actionExecutor,
             onPopContent = { title, text, html ->
-                scope.launch(Dispatchers.Main) { showContentCard(title, text, html) }
+                scope.launch(Dispatchers.Main) {
+                    try {
+                        showContentCard(title, text, html)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "内容卡弹出失败（非致命）: ${e.javaClass.simpleName} ${e.message}")
+                    }
+                }
             }
         )
         this.dsExecutor = dsExecutor
 
-        val apiProvider = VpsBrainProvider(vpsApiUrl, apiToken, executor = dsExecutor)
-
-        brainSwitcher = AnzhiBrainSwitcher(
-            primaryProvider = apiProvider,
-            fallbackProvider = cdpProvider,
-            onSwitchToFallback = { reason ->
-                Log.w(TAG, "大脑切换到备用: $reason")
-                addSystemMessage("大脑切换到备用模式：$reason")
-                _chatState.update { s -> s.copy(brainOnline = false) }
-            },
-            onSwitchBackToPrimary = {
-                Log.i(TAG, "大脑切回主供应者")
-                addSystemMessage("已恢复连接，我又回来啦~")
-                _chatState.update { s -> s.copy(brainOnline = true) }
-            }
-        )
-
-        webViewManager.onCaptchaDetected { windowType, title ->
-            Log.w(TAG, "CAPTCHA 检测: $windowType - $title")
-            addSystemMessage("Google 以为我是机器人…需要你在 Gemini 网页上点验证 🦓")
-            _chatState.update { s -> s.copy(captchaRequired = true) }
-        }
-
-        webViewManager.onGoogleSignedOut { windowType ->
-            Log.w(TAG, "Google 登出: $windowType")
-            addSystemMessage("Google 账号登出了，需要重新登录一下~")
-        }
-
-        webViewManager.bindService()
-
-        // 监听 CAPTCHA 解盾完成广播（CaptchaActivity 同包名作用域发送），重置 CDP 状态
-        // targetSdk 34+：自定义动作的接收器必须显式声明导出性，否则 registerReceiver 抛
-        // SecurityException（"One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED…"），整页起不来。
-        registerReceiver(
-            captchaResolvedReceiver,
-            IntentFilter("com.anzhi.os.CAPTCHA_RESOLVED"),
-            Context.RECEIVER_NOT_EXPORTED
+        brainProvider = VpsBrainProvider(
+            baseUrl = { com.anzhi.os.VpsConfig.apiUrl(this@AnzhiChatActivity) },
+            apiToken = { com.anzhi.os.VpsConfig.apiToken(this@AnzhiChatActivity) },
+            executor = dsExecutor,
+            appContext = this@AnzhiChatActivity
         )
     }
 
@@ -294,14 +269,12 @@ class AnzhiChatActivity : ComponentActivity() {
         chatSession = AnzhiChatSession(
             context = this,
             sessionStore = sessionStore,
-            socket = socket,
-            brainSwitcher = brainSwitcher,
+            brainProvider = brainProvider,
             scope = scope
         )
 
         chatSession.initSession(sessionId)
 
-        // 状态回调 → StateFlow
         chatSession.onStateChanged = { state ->
             _chatState.update { s ->
                 when (state) {
@@ -311,53 +284,61 @@ class AnzhiChatActivity : ComponentActivity() {
                         s.copy(status = ChatStatus.IDLE, inputLocked = false)
                     AnzhiChatSession.ChatState.THINKING ->
                         s.copy(status = ChatStatus.THINKING, inputLocked = true)
+
                     AnzhiChatSession.ChatState.DISCONNECTED ->
                         s.copy(status = ChatStatus.DISCONNECTED)
-                    else -> s
+
+                    AnzhiChatSession.ChatState.REPLYING -> s
+
+                    AnzhiChatSession.ChatState.SEARCHING ->
+                        s.copy(status = ChatStatus.THINKING, inputLocked = true)
                 }
             }
         }
 
-        // 回复回调 → 添加消息到 state
         chatSession.onReplyReceived = { anzhiReply, camiText ->
-            // 先添加用户消息（如果存在）
+
             if (camiText.isNotBlank()) {
                 addUserMessage(camiText)
             }
-            // 添加安知回复
+
             addAnzhiMessage(anzhiReply)
-            // 解锁输入
+
             _chatState.update { s ->
                 s.copy(inputLocked = false, status = ChatStatus.IDLE)
             }
         }
 
-        // 加载当前会话的历史消息
         loadHistory()
     }
 
-    // ═══════════════════════════════════════
-    // Compose 交互回调
-    // ═══════════════════════════════════════
+    // ── Compose 交互回调 ──
 
     private fun onSendMessage() {
         val text = _chatState.value.inputText.trim()
         if (text.isBlank()) return
 
-        // 清空输入
-        _chatState.update { s -> s.copy(inputText = "") }
+        if (chatSession.isBusy()) {
+            addSystemMessage("上一条还在等安知回复，等它回来再发～")
+            return
+        }
 
-        // 沉默计时从"Cami 最后跟安知聊天"重新起算（README §九）
-        AnzhiManagerService.feedCamiChatted()
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        if (caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) {
+            addSystemMessage("手机现在没有网络（WiFi 未连接）——先在系统设置里连上网络，再发一次")
+            return
+        }
 
         Log.d(TAG, "发送消息: ${text.take(50)}...")
 
         scope.launch {
             try {
-                // 构建快照数据源
+
                 val snapshotSource = SnapshotSource(
                     minutesSinceLastChat = estimateMinutesSinceLastChat(),
-                    location = "小窝",
+
+                    location = "未知",
                     foregroundApp = "",
                     screenOn = true,
                     battery = batteryLevel,
@@ -366,9 +347,9 @@ class AnzhiChatActivity : ComponentActivity() {
                     mood = null
                 )
 
-                // 锁定输入并显示思考状态
                 _chatState.update { s ->
                     s.copy(
+                        inputText = "",
                         inputLocked = true,
                         status = ChatStatus.THINKING
                     )
@@ -377,24 +358,43 @@ class AnzhiChatActivity : ComponentActivity() {
                 val result = chatSession.processMessage(text, snapshotSource)
 
                 if (result == null) {
-                    // 失败：解锁输入
-                    _chatState.update { s ->
-                        s.copy(
-                            inputLocked = false,
-                            status = ChatStatus.IDLE
-                        )
-                    }
-                    addSystemMessage("安知暂时无法回复，请稍后再试…")
+                    failTurnAndRestoreDraft(text, null)
+                } else {
+
+                    AnzhiManagerService.feedCamiChatted(this@AnzhiChatActivity)
                 }
-                // 成功时 onReplyReceived 回调会自动处理
+
+            } catch (e: kotlinx.coroutines.CancellationException) {
+
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "处理消息异常: ${e.message}", e)
-                _chatState.update { s ->
-                    s.copy(inputLocked = false, status = ChatStatus.IDLE)
-                }
+
+                failTurnAndRestoreDraft(text, e)
             }
         }
     }
+
+    /** 这一轮失败的统一收尾：解锁输入框、把原文放回去、并告诉她发生了什么。 */
+    private fun failTurnAndRestoreDraft(text: String, cause: Throwable?) {
+        _chatState.update { s ->
+            s.copy(
+                inputText = restoreDraftIfEmpty(s.inputText, text),
+                inputLocked = false,
+                status = ChatStatus.IDLE
+            )
+        }
+        val reason = when {
+            cause != null -> "出错了（${cause.javaClass.simpleName}）"
+            !_chatState.value.vpsConfigured -> "还没接上大脑——网关地址和令牌尚未填全"
+            else -> "安知暂时无法回复"
+        }
+        addSystemMessage("$reason。刚才那段话放回输入框了")
+    }
+
+    /** 把发失败的那段话放回输入框，**不动她已经重新打的字**。 */
+    private fun restoreDraftIfEmpty(current: String, original: String): String =
+        if (current.isBlank()) original else current
 
     private fun onTextChange(text: String) {
         _chatState.update { s -> s.copy(inputText = text) }
@@ -404,11 +404,12 @@ class AnzhiChatActivity : ComponentActivity() {
         Log.i(TAG, "切换到会话: $sessionId")
         val historyJson = chatSession.switchSession(sessionId)
 
-        // 清空当前消息并加载新会话历史
+        val parsed = parseHistoryFromJson(historyJson)
+
         _chatState.update { s ->
             s.copy(
                 currentSessionId = sessionId,
-                messages = parseHistoryFromJson(historyJson),
+                messages = parsed,
                 sidebarOpen = false
             )
         }
@@ -427,70 +428,84 @@ class AnzhiChatActivity : ComponentActivity() {
         }
     }
 
+    /** 开合侧栏。 */
     private fun toggleSidebar() {
+        if (_chatState.value.sidebarOpen) {
+            _chatState.update { s -> s.copy(sidebarOpen = false) }
+            return
+        }
+
+        val sessions = loadSessionsFromStore()
         _chatState.update { s ->
-            if (!s.sidebarOpen) {
-                // 打开侧栏时加载会话列表
-                s.copy(
-                    sidebarOpen = true,
-                    sessions = loadSessionsFromStore()
-                )
-            } else {
-                s.copy(sidebarOpen = false)
-            }
+
+            if (s.sidebarOpen) s else s.copy(sidebarOpen = true, sessions = sessions)
         }
     }
 
-    // ═══════════════════════════════════════
-    // 消息管理
-    // ═══════════════════════════════════════
+    // ── 消息管理 ──
+
+    /** 追加一条消息；超过 MAX_UI_MESSAGES 丢最老的（与载入侧 limit 一致）。 */
+    private fun appendMessage(msg: ChatMessage) {
+        _chatState.update { s ->
+            val merged = s.messages + msg
+            s.copy(
+                messages = if (merged.size > MAX_UI_MESSAGES) {
+                    merged.takeLast(MAX_UI_MESSAGES)
+                } else merged
+            )
+        }
+    }
 
     private fun addUserMessage(text: String) {
-        val msg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}_user",
-            role = MessageRole.USER,
-            content = text
+        appendMessage(
+            ChatMessage(
+                id = "msg_${UUID.randomUUID()}_user",
+                role = MessageRole.USER,
+                content = text
+            )
         )
-        _chatState.update { s ->
-            s.copy(messages = s.messages + msg)
-        }
     }
 
     private fun addAnzhiMessage(text: String) {
-        val msg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}_anzhi",
-            role = MessageRole.ANZHI,
-            content = text
+        appendMessage(
+            ChatMessage(
+                id = "msg_${UUID.randomUUID()}_anzhi",
+                role = MessageRole.ANZHI,
+                content = text
+            )
         )
-        _chatState.update { s ->
-            s.copy(messages = s.messages + msg)
-        }
     }
 
     private fun addSystemMessage(text: String) {
-        val msg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}_sys",
-            role = MessageRole.SYSTEM,
-            content = text
+        appendMessage(
+            ChatMessage(
+                id = "msg_${UUID.randomUUID()}_sys",
+                role = MessageRole.SYSTEM,
+                content = text
+            )
         )
-        _chatState.update { s ->
-            s.copy(messages = s.messages + msg)
-        }
     }
 
-    /** 从 JSON 解析历史消息 */
+    /** 从 JSON 解析历史消息。 */
     private fun parseHistoryFromJson(json: String): List<ChatMessage> {
         try {
             val arr = JSONArray(json)
             val list = mutableListOf<ChatMessage>()
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val role = obj.optString("role", "user")
+
+                val obj = arr.optJSONObject(i) ?: continue
+
+                val role = obj.optString("role", "")
                 val content = obj.optString("content", "")
-                val id = "hist_${i}_${System.currentTimeMillis()}"
+
+                val id = "hist_$i"
                 list.add(ChatMessage(
                     id = id,
-                    role = if (role == "user") MessageRole.USER else MessageRole.ANZHI,
+                    role = when (role) {
+                        "user" -> MessageRole.USER
+                        "assistant" -> MessageRole.ANZHI
+                        else -> MessageRole.SYSTEM
+                    },
                     content = content
                 ))
             }
@@ -501,7 +516,6 @@ class AnzhiChatActivity : ComponentActivity() {
         }
     }
 
-    /** 加载当前会话历史 */
     private fun loadHistory() {
         val historyJson = chatSession.loadHistory()
         val messages = parseHistoryFromJson(historyJson)
@@ -513,7 +527,6 @@ class AnzhiChatActivity : ComponentActivity() {
         }
     }
 
-    /** 从 SessionStore 加载会话列表 */
     private fun loadSessionsFromStore(): List<ChatSessionInfo> {
         return try {
             val sessions = sessionStore.listSessions(0, 20)
@@ -531,60 +544,83 @@ class AnzhiChatActivity : ComponentActivity() {
         }
     }
 
-    // ═══════════════════════════════════════
-    // 辅助
-    // ═══════════════════════════════════════
+    // ── 辅助 ──
 
-    /**
-     * M2 pop_content：弹内容卡片（Dialog）。
-     * 主线程调用（DsExecutor 的 onPopContent 已 scope.launch(Dispatchers.Main) 转发）。
-     * html 非空 → WebView loadData 渲染；否则 TextView 纯文本。M3 再做精美版。
-     */
+    /** M3 pop_content：全屏渲染安知写的 html。 */
     private fun showContentCard(title: String?, text: String?, html: String?) {
+        if (isFinishing || isDestroyed) {
+            Log.w(TAG, "聊天页正在关闭，内容卡丢弃：${title?.take(20)}")
+            return
+        }
+        val htmlBody = html?.takeIf { it.isNotBlank() }
+        if (htmlBody == null && title.isNullOrBlank() && text.isNullOrBlank()) return
         try {
+            contentDialog?.dismiss()
+
             val density = resources.displayMetrics.density
             fun dp(v: Int) = (density * v).toInt()
+            val matchParent = android.widget.LinearLayout.LayoutParams.MATCH_PARENT
 
             val dialog = android.app.Dialog(this)
             dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
             val card = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(dp(20), dp(16), dp(20), dp(16))
                 setBackgroundColor(android.graphics.Color.WHITE)
+                setPadding(dp(18), dp(12), dp(18), dp(6))
             }
 
             title?.takeIf { it.isNotBlank() }?.let { t ->
                 card.addView(android.widget.TextView(this).apply {
                     this.text = t
-                    textSize = 18f
+                    textSize = 19f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(android.graphics.Color.parseColor("#202124"))
-                    setPadding(0, 0, 0, dp(12))
+                    setPadding(0, 0, 0, dp(10))
                 })
             }
 
-            if (html != null && html.isNotBlank()) {
-                card.addView(android.webkit.WebView(this).apply {
-                    layoutParams = android.widget.LinearLayout.LayoutParams(
-                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(520)
-                    )
-                    settings.javaScriptEnabled = true
-                    settings.textZoom = 100
-                    background = null
-                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                })
+            var webView: android.webkit.WebView? = null
+            if (htmlBody != null) {
+                val rendered = htmlWithViewport(htmlBody)
+                val wv = android.webkit.WebView(this).apply {
+                    layoutParams = android.widget.LinearLayout.LayoutParams(matchParent, 0, 1f)
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    settings.apply {
+                        javaScriptEnabled = true
+
+                        domStorageEnabled = true
+
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        textZoom = 100
+                        allowFileAccess = false
+                        allowContentAccess = false
+                    }
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: android.webkit.WebView,
+                            request: android.webkit.WebResourceRequest
+                        ): Boolean {
+                            view.loadUrl(request.url.toString())
+                            return true
+                        }
+                    }
+                    loadDataWithBaseURL(null, rendered, "text/html", "UTF-8", null)
+                }
+                webView = wv
+                card.addView(wv)
             } else {
-                text?.takeIf { it.isNotBlank() }?.let { t ->
-                    card.addView(android.widget.TextView(this).apply {
-                        this.text = t
+                card.addView(android.widget.ScrollView(this).apply {
+                    layoutParams = android.widget.LinearLayout.LayoutParams(matchParent, 0, 1f)
+                    addView(android.widget.TextView(this@AnzhiChatActivity).apply {
+                        this.text = text.orEmpty()
                         textSize = 15f
                         setTextColor(android.graphics.Color.parseColor("#3c4043"))
                         setLineSpacing(0f, 1.2f)
                         setPadding(0, 0, 0, dp(8))
                     })
-                }
+                })
             }
 
             card.addView(android.widget.Button(this).apply {
@@ -593,29 +629,46 @@ class AnzhiChatActivity : ComponentActivity() {
             })
 
             dialog.setContentView(card)
-            val params = android.view.WindowManager.LayoutParams()
-            params.copyFrom(dialog.window?.attributes)
-            params.width = android.view.WindowManager.LayoutParams.MATCH_PARENT
-            params.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT
-            dialog.window?.attributes = params
-            dialog.window?.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
+            dialog.window?.let { w ->
+                val params = w.attributes
+                params.width = matchParent
+                params.height = android.view.WindowManager.LayoutParams.MATCH_PARENT
+                w.attributes = params
+                w.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)
+                )
+            }
+            dialog.setOnDismissListener {
+                if (contentDialog === dialog) contentDialog = null
+                webView?.let { wv ->
+                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                }
+            }
             dialog.show()
+            contentDialog = dialog
         } catch (e: Exception) {
             Log.w(TAG, "弹内容卡片失败: ${e.message}")
         }
     }
 
-    private fun estimateMinutesSinceLastChat(): Int {
-        return try {
-            val sessions = sessionStore.listSessions(0, 1)
-            if (sessions.isNotEmpty()) {
-                val lastTime = sessions.first().updatedAt
-                ((System.currentTimeMillis() - lastTime) / 60_000).toInt()
-            } else 240
-        } catch (e: Exception) {
-            240
+    /** 安知给的 html 常常是裸片段，或按桌面 1280px 写的整页。 */
+    private fun htmlWithViewport(html: String): String {
+        if (html.contains("name=\"viewport\"") || html.contains("name='viewport'")) return html
+        val meta = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        val headTag = html.indexOf("<head", ignoreCase = true)
+        if (headTag >= 0) {
+            val gt = html.indexOf('>', headTag)
+            if (gt >= 0) return html.substring(0, gt + 1) + meta + html.substring(gt + 1)
         }
+        return meta + html
+    }
+
+    /** 距上次聊天过了多少分钟。 */
+    private fun estimateMinutesSinceLastChat(): Int {
+        val lastTime = sessionStore.lastActivityAt(0) ?: return 0
+        val minutes = ((System.currentTimeMillis() - lastTime) / 60_000).toInt()
+
+        return minutes.coerceAtLeast(0)
     }
 }

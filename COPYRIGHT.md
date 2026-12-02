@@ -9,7 +9,6 @@ Original Anzhi's Phone code is covered by `LICENSE-CODE.md` only where this map 
 
 Main original areas:
 
-- `backend/`
 - `device/`
 - `local_manifests/`
 - `sepolicy/`
@@ -55,7 +54,7 @@ These materials are covered by `LICENSE-DESIGN.md`. Functional code embedded in 
 
 ## Third-party fonts
 
-`app/src/main/assets/fusion-pixel.otf` and `app/src/main/res/font/fusion-pixel.otf` are the **Fusion Pixel Font** by TakWolf (https://takwolf.com), Copyright (c) 2022 TakWolf.
+`app/src/main/res/font/fusion-pixel.otf` is the **Fusion Pixel Font** by TakWolf (https://takwolf.com), Copyright (c) 2022 TakWolf.
 
 They are used unmodified and are licensed under the **SIL Open Font License, Version 1.1**; the license text is included at `third-party/OFL-1.1.txt`. The name "Fusion Pixel" is a Reserved Font Name under that license.
 

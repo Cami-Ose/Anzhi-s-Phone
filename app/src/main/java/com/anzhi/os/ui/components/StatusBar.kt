@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -11,23 +16,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.anzhi.os.R
+import com.anzhi.os.ui.theme.AnzhiAccentOrange
 import com.anzhi.os.ui.theme.AnzhiColors
 import com.anzhi.os.ui.theme.AnzhiTypography
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/**
- * 安知状态栏 — 时间 · 位置 · WiFi · 电量。
- *
- * @param timeText 时间文本（null = 自动获取系统时间）
- * @param locationText 位置文本
- * @param wifiOn WiFi 连接状态
- * @param batteryPercent 电量百分比 0-100
- * @param batteryCharging 是否正在充电
- * @param dndOn 勿扰模式状态
- * @param sidePadding 左右内边距（适配全屏/非全屏）
- */
+private const val BATTERY_CRITICAL = 15
+private const val BATTERY_LOW = 30
+private const val BATTERY_MEDIUM = 50
+
+/** 电量档位。 */
+private enum class BatteryLevel { CHARGING, CRITICAL, LOW, MEDIUM, FULL }
+
+/** 安知状态栏 — 时间 · 位置 · WiFi · 电量。 */
 @Composable
 fun AnzhiStatusBar(
     timeText: String? = null,
@@ -39,17 +44,28 @@ fun AnzhiStatusBar(
     sidePadding: Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
-    val time = timeText ?: currentTime()
+
+    var ticked by remember { mutableStateOf(currentTime()) }
+    if (timeText == null) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                val now = Calendar.getInstance()
+                ticked = currentTime()
+                delay(60_000L - (now.get(Calendar.SECOND) * 1000L + now.get(Calendar.MILLISECOND)))
+            }
+        }
+    }
+    val time = timeText ?: ticked
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = sidePadding, vertical = 6.dp)
-            .statusBarsPadding(),  // 避开系统状态栏区域
+            .statusBarsPadding(),  
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 左侧：时间 · 位置
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -68,14 +84,13 @@ fun AnzhiStatusBar(
             }
         }
 
-        // 右侧：DND · WiFi · 电量
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (dndOn) {
                 StatusIcon(
-                    iconRes = R.drawable.ic_dnd,  // 需添加
+                    iconRes = R.drawable.ic_dnd,
                     tint = AnzhiColors.dndOn,
                     contentDesc = "勿扰模式"
                 )
@@ -114,17 +129,25 @@ private fun BatteryIndicator(
     percent: Int,
     charging: Boolean
 ) {
-    val tint = when {
-        charging -> AnzhiColors.batteryCharging
-        percent <= 15 -> AnzhiColors.batteryLow
-        percent <= 30 -> AnzhiAccentOrange  // cross-module reference
-        else -> AnzhiColors.batteryGood
+
+    val level = when {
+        charging -> BatteryLevel.CHARGING
+        percent <= BATTERY_CRITICAL -> BatteryLevel.CRITICAL
+        percent <= BATTERY_LOW -> BatteryLevel.LOW
+        percent <= BATTERY_MEDIUM -> BatteryLevel.MEDIUM
+        else -> BatteryLevel.FULL
     }
-    val iconRes = when {
-        charging -> R.drawable.ic_battery_charging
-        percent <= 15 -> R.drawable.ic_battery_low
-        percent <= 50 -> R.drawable.ic_battery_medium
-        else -> R.drawable.ic_battery_full
+    val tint = when (level) {
+        BatteryLevel.CHARGING -> AnzhiColors.batteryCharging
+        BatteryLevel.CRITICAL, BatteryLevel.LOW -> AnzhiColors.batteryLow
+        BatteryLevel.MEDIUM -> AnzhiAccentOrange
+        BatteryLevel.FULL -> AnzhiColors.batteryGood
+    }
+    val iconRes = when (level) {
+        BatteryLevel.CHARGING -> R.drawable.ic_battery_charging
+        BatteryLevel.CRITICAL, BatteryLevel.LOW -> R.drawable.ic_battery_low
+        BatteryLevel.MEDIUM -> R.drawable.ic_battery_medium
+        BatteryLevel.FULL -> R.drawable.ic_battery_full
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -141,9 +164,6 @@ private fun BatteryIndicator(
         )
     }
 }
-
-// fallback for cross-module color ref
-private val AnzhiAccentOrange = Color(0xFFFFA726)
 
 private fun currentTime(): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
